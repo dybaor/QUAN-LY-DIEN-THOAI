@@ -19,15 +19,15 @@ Kính gửi Quý Phụ huynh, Hệ thống **Người Bạn Đồng Hành (OGK)*
 | **4** | **Mã định danh thiết bị** (`device_id`) | Nhận dạng máy con để đồng bộ chính sách | Tạo từ MachineGuid của Windows Registry, không liên kết với thông tin cá nhân ngoài đời thực. | Theo vòng đời tài khoản |
 | **5** | **Thời điểm sự kiện** (`ts`) | Thống kê biểu đồ sử dụng trong ngày và trong tuần | Định dạng chuẩn ISO-8601 UTC. | 90 ngày |
 
-### 2. Cam kết "4 KHÔNG" về Quyền riêng tư
-1. ❌ **KHÔNG chụp ảnh màn hình (No Screenshots):** Hệ thống không chứa bất kỳ hàm chụp màn hình desktop nào.
+### 2. Quyền riêng tư khi sử dụng
+1. **Chia sẻ màn hình trực tiếp:** Trẻ duyệt yêu cầu của phụ huynh và chọn nội dung chia sẻ trong trình duyệt. Máy chủ chỉ chuyển khung hình tới kết nối phụ huynh đã gửi yêu cầu. Khung hình không được lưu vào cơ sở dữ liệu.
 2. ❌ **KHÔNG ghi lại phím bấm (No Keylogger):** Hệ thống chỉ sử dụng Windows API `GetLastInputInfo` để kiểm tra có thao tác phím/chuột hay không nhằm dừng đếm giờ khi trẻ rời máy; hoàn toàn không đọc phím nào được bấm.
 3. ❌ **KHÔNG theo dõi URL đầy đủ (No Full URL Tracking):** DNS Proxy chỉ phân giải tên miền (Domain Name), hoàn toàn không thể và không đọc đường dẫn chi tiết phía sau (Path, Query Parameter).
 4. ❌ **KHÔNG chia sẻ dữ liệu cho bên thứ ba:** Toàn bộ dữ liệu nằm trên Server do gia đình tự quản lý (Self-hosted) hoặc Lab nội bộ, không có tracking hay quảng cáo.
 
 ### 3. Cơ chế Lưu trữ & Quyền được quên (Right to be Forgotten)
 - **Tự động thanh trừng sau 90 ngày:** Endpoint `DELETE /events/cleanup-old-records` tự động chạy định kỳ xóa các bản ghi cũ hơn 90 ngày.
-- **Quyền được quên:** Phụ huynh có thể nhấn nút xóa toàn bộ dữ liệu của trẻ qua API `DELETE /data/purge-child/{child_id}`. Khi nhận lệnh, hệ thống sẽ xóa vĩnh viễn mọi dữ liệu liên quan cả trên Server lẫn máy con.
+- **Xóa dữ liệu hoạt động:** Máy chủ xóa lịch sử và từ chối dữ liệu gửi từ phiên bản trước khi xóa. Agent xóa hàng đợi cũ ở lần đồng bộ tiếp theo, kể cả khi đang ngoại tuyến lúc phụ huynh yêu cầu. Bộ đếm đã dùng trong ngày được giữ cục bộ để thi hành quota. Báo cáo chỉ nhận thời gian phát sinh sau khi Agent áp dụng yêu cầu xóa.
 
 ---
 
@@ -44,7 +44,7 @@ Chào em, người bạn nhỏ đang sử dụng chiếc máy tính này! 👋
 - ⏳ **Minh bạch:** Khi sắp hết giờ dùng máy, hệ thống luôn cảnh báo trước 10 phút, 5 phút và 1 phút, đồng thời cho em thêm 60 giây để em kịp lưu lại bài học của mình.
 
 ### 2. Người Bạn Đồng Hành KHÔNG làm gì?
-- 🚫 **Không chụp ảnh màn hình của em:** Mọi hình ảnh em vẽ, tài liệu em học đều là của riêng em.
+- **Em quyết định chia sẻ màn hình:** Khi ba mẹ gửi yêu cầu, em có thể từ chối. Nếu đồng ý, em chọn nội dung muốn chia sẻ và có thể dừng bất cứ lúc nào.
 - 🚫 **Không đọc tin nhắn hay mật khẩu của em:** Chúng mình không biết em đang gõ chữ gì trên bàn phím.
 - 🚫 **Không theo dõi bí mật:** Mọi thứ ứng dụng ghi nhận (như hôm nay em đã dùng máy bao nhiêu phút) đều được hiển thị rõ ràng trên màn hình để em và ba mẹ cùng xem.
 

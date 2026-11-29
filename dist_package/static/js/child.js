@@ -5,7 +5,12 @@
  */
 
 // --- 1. BIẾN TRẠNG THÁI TOÀN CỤC ---
-let childId = 1;
+let childId = null; // Lấy từ phiên ghép đôi (cookie HttpOnly), không lấy từ URL
+let csrfToken = null;
+let waitingForSetup = true;
+let manuallyLocked = false;
+let scheduleLocked = false; // Ngoài khung giờ cho phép theo lịch tuần (máy chủ quyết định)
+let usageSyncPending = false;
 let remainingSeconds = 120 * 60; // Mặc định 120 phút
 let totalSeconds = 120 * 60;
 let isLocked = false;
@@ -15,34 +20,32 @@ let currentPolicy = null;
 let ws = null;
 let currentCategory = 'all';
 const childChatMessageIds = new Set();
-let configuredParentPin = ""; // Bắt buộc lấy chính xác từ Server / Policy của Phụ huynh
+const WARNING_MINUTES = [10, 5, 1];
+const GRACE_SECONDS = 60;
+const EYE_BREAK_SECONDS = 20 * 60;
+let warnedThresholds = new Set();
+let hadTimeLeft = false;
+let graceDeadline = null;
+let isPaused = false;
+let activeSecondsSinceBreak = 0;
+
+if (typeof window.fetch === 'function' && !window.ogkFetchWrapped) {
+  const nativeFetch = window.fetch.bind(window);
+  window.ogkFetchWrapped = true;
+  window.fetch = async (url, options = {}) => {
+    const method = (options.method || 'GET').toUpperCase();
+    const headers = new Headers(options.headers || {});
+    if (method !== 'GET' && csrfToken) headers.set('X-CSRF-Token', csrfToken);
+    const response = await nativeFetch(url, { ...options, headers, credentials: 'same-origin' });
+    if (response.status === 401 && url !== '/api/child/pair') showPairingForm();
+    return response;
+  };
+}
 
 // Danh sách ứng dụng cài sẵn và phân loại (Đã loại bỏ hoàn toàn các ứng dụng lỗi Zing MP3, Duolingo)
-const APPS = [
-  // 💻 Ứng dụng Desktop máy tính (Khởi chạy qua backend API bảo mật)
-  { id: 'app_calc', name: 'Máy tính Casio', category: 'study', icon: '🔢', desc: 'Máy tính tính toán khoa học', type: 'desktop', desktopId: 'calc', allowed: true },
-  { id: 'app_notepad', name: 'Sổ tay Ghi chú', category: 'creative', icon: '📝', desc: 'Ghi chú và soạn văn bản nhanh', type: 'desktop', desktopId: 'notepad', allowed: true },
-  { id: 'app_paint', name: 'MS Paint Vẽ hình', category: 'creative', icon: '🎨', desc: 'Vẽ tranh đồ họa sáng tạo', type: 'desktop', desktopId: 'paint', allowed: true },
-  { id: 'app_wordpad', name: 'WordPad Soạn thảo', category: 'creative', icon: '📄', desc: 'Soạn thảo văn bản phong phú', type: 'desktop', desktopId: 'wordpad', allowed: true },
-
-  // 📚 Học tập (Web Apps)
-  { id: 'google_search', name: 'Google Tìm Kiếm', category: 'study', icon: '🔍', desc: 'Tìm kiếm học tập trực tuyến', url: 'https://www.google.com/webhp?igu=1', type: 'web', allowed: true },
-  { id: 'khan', name: 'Khan Academy', category: 'study', icon: '🎓', desc: 'Học Toán & Khoa học trực tuyến', url: 'https://vi.khanacademy.org', type: 'web', allowed: true },
-  { id: 'wiki', name: 'Wikipedia Tiếng Việt', category: 'study', icon: '📖', desc: 'Bách khoa toàn thư mở', url: 'https://vi.wikipedia.org', type: 'web', allowed: true },
-  { id: 'vioedu', name: 'Toán Lớp 5 & VioEdu', category: 'study', icon: '📐', desc: 'Luyện thi và giải toán tiểu học', url: 'https://vio.edu.vn', type: 'web', allowed: true },
-  { id: 'scratch', name: 'Scratch MIT', category: 'study', icon: '🐱', desc: 'Lập trình sáng tạo cho trẻ em', url: 'https://scratch.mit.edu', type: 'web', allowed: true },
-
-  // 🎨 Sáng tạo & Năng suất (Web Apps)
-  { id: 'web_paint', name: 'Vẽ Tranh Paint Online', category: 'creative', icon: '🖌️', desc: 'Sáng tạo tranh vẽ trực tuyến', url: 'https://paint.js.org', type: 'web', allowed: true },
-  { id: 'canva', name: 'Canva Học Sinh', category: 'creative', icon: '✨', desc: 'Thiết kế thiệp & sơ đồ tư duy', url: 'https://www.canva.com', type: 'web', allowed: true },
-  { id: 'gdocs', name: 'Google Docs Học Tập', category: 'creative', icon: '📝', desc: 'Soạn thảo bài văn & bài tập', url: 'https://docs.google.com', type: 'web', allowed: true },
-  { id: 'pomodoro', name: 'Đồng Hồ Tập Trung', category: 'creative', icon: '⏱️', desc: 'Phương pháp tập trung Pomodoro', url: 'https://pomofocus.io', type: 'web', allowed: true },
-
-  // 🎮 Giải trí (Có thể bị phụ huynh chặn hoặc giới hạn)
-  { id: 'chess', name: 'Cờ Vua Thiếu Nhi', category: 'entertainment', icon: '♟️', desc: 'Rèn luyện tư duy chiến thuật', url: 'https://www.chesskid.com', type: 'web', allowed: true },
-  { id: 'yt_kids', name: 'YouTube Kids', category: 'entertainment', icon: '▶️', desc: 'Xem video giải trí an toàn', url: 'https://www.youtube.com', type: 'web', allowed: false, blockReason: 'Đang trong khung giờ học tập' },
-  { id: 'roblox', name: 'Roblox Online', category: 'entertainment', icon: '🧱', desc: 'Trò chơi thế giới ảo', url: 'https://www.roblox.com', type: 'web', allowed: false, blockReason: 'Bị hạn chế theo danh sách cấm' }
-];
+// Danh mục ứng dụng của trẻ. Hiện để trống: tìm kiếm đi qua thanh tìm kiếm (luôn SafeSearch).
+// Khi thêm app: { id, name, category: 'study'|..., icon, desc, url, type: 'web'|'desktop', allowed: true }
+const APPS = [];
 
 // Danh sách domain bị chặn mặc định (Mạng xã hội, video giải trí độc hại, web cờ bạc/đen, game cấm)
 const DEFAULT_BLOCKED_DOMAINS = [
@@ -126,40 +129,90 @@ function checkRestrictedKeyword(query) {
 document.addEventListener('DOMContentLoaded', async () => {
   renderApps();
   setupEventListeners();
-  await checkInitializationStatus();
-  await loadInitialPolicy();
-  connectWebSocket();
   startClockTicker();
+  if (await checkInitializationStatus()) startSession();
 });
 
-// Kiểm tra trạng thái khởi tạo từ phụ huynh (Waiting State)
+let sessionStarted = false;
+function startSession() {
+  if (sessionStarted) return;
+  sessionStarted = true;
+  loadInitialPolicy();
+  connectWebSocket();
+  syncUsage();
+  setInterval(() => syncUsage(), 5000);
+}
+
+// Kiểm tra phiên ghép đôi của cổng học tập và trạng thái thiết lập của phụ huynh
 async function checkInitializationStatus() {
   try {
-    const res = await fetch(`/api/auth/status/${childId}?t=${Date.now()}`);
-    if (res.ok) {
-      const data = await res.json();
-      if (data.child_name) {
-        const nameEl = document.getElementById('childNameDisplay');
-        if (nameEl) nameEl.innerText = data.child_name;
-        document.title = `Người Bạn Đồng Hành — Trạm Học Tập (${data.child_name})`;
-      }
-      if (data.lock_pin) {
-        configuredParentPin = String(data.lock_pin).trim();
-      }
-      // TRƯỜNG HỢP A: Hệ thống chưa có Tên bé hoặc chưa có PIN -> GIỮ NGUYÊN MÀN HÌNH CHỜ
-      if (!data.is_initialized || !data.has_pin || !data.child_name || !data.child_name.trim()) {
-        showWaitingScreen();
-      } else {
-        // TRƯỜNG HỢP B: Đã có tên bé và PIN
-        hideWaitingScreen();
-      }
+    const res = await fetch('/api/child/session');
+    if (!res.ok) {
+      showPairingForm();
+      return false;
     }
+    const data = await res.json();
+    childId = data.child_id;
+    csrfToken = data.csrf_token;
+    setChildName(data.child_name);
+    if (data.is_initialized) hideWaitingScreen();
+    else showWaitingScreen();
+    return true;
   } catch (e) {
     showWaitingScreen();
+    return false;
+  }
+}
+
+function setChildName(name) {
+  if (!name) return;
+  const nameEl = document.getElementById('childNameDisplay');
+  if (nameEl) nameEl.innerText = name;
+  document.title = `Người Bạn Đồng Hành — Trạm Học Tập (${name})`;
+}
+
+function showPairingForm() {
+  showWaitingScreen();
+  const form = document.getElementById('pairingForm');
+  if (form) form.hidden = false;
+  const text = document.getElementById('waitingScreenText');
+  if (text) text.innerText = 'Máy này chưa được ghép đôi với tài khoản của ba mẹ.';
+}
+
+async function submitPairingCode() {
+  const input = document.getElementById('pairingCodeInput');
+  const error = document.getElementById('pairingError');
+  const code = (input?.value || '').trim().toUpperCase();
+  if (code.length !== 8) {
+    error.innerText = 'Mã ghép đôi gồm 8 ký tự.';
+    error.hidden = false;
+    return;
+  }
+  try {
+    const res = await fetch('/api/child/pair', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code })
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      error.innerText = data.detail || 'Không ghép đôi được, em nhờ ba mẹ tạo mã mới nhé.';
+      error.hidden = false;
+      return;
+    }
+    error.hidden = true;
+    document.getElementById('pairingForm').hidden = true;
+    childId = data.child_id;
+    csrfToken = data.csrf_token;
+    setChildName(data.child_name);
+    if (data.is_initialized) hideWaitingScreen();
+    startSession();
+  } catch (e) {
+    error.innerText = 'Lỗi kết nối tới máy chủ.';
+    error.hidden = false;
   }
 }
 
 function hideWaitingScreen() {
+  waitingForSetup = false;
   const waitingEl = document.getElementById('waitingScreenState');
   if (waitingEl) {
     waitingEl.style.opacity = '0';
@@ -171,6 +224,7 @@ function hideWaitingScreen() {
 }
 
 function showWaitingScreen() {
+  waitingForSetup = true;
   const waitingEl = document.getElementById('waitingScreenState');
   if (waitingEl) {
     waitingEl.style.display = 'flex';
@@ -199,19 +253,135 @@ function startClockTicker() {
       lockClockEl.innerText = timeFormatted;
     }
 
-    // 2. Trừ thời gian sử dụng nếu không bị khóa và chưa hết thời gian
-    if (!isLocked && remainingSeconds > 0) {
-      remainingSeconds--;
+    updateTimeDisplay();
+    tickGracePeriod();
+    tickEyeBreak();
+  }, 1000);
+}
 
-      // Tự động kích hoạt In-Page Lock và khóa hoàn toàn tương tác khi hết thời gian
-      if (remainingSeconds <= 0) {
-        handleTimeExpired();
+function tickEyeBreak() {
+  if (waitingForSetup || isLocked || isPaused || document.hidden) return;
+  activeSecondsSinceBreak++;
+  if (activeSecondsSinceBreak >= EYE_BREAK_SECONDS) {
+    activeSecondsSinceBreak = 0;
+    openEyeBreakModal();
+  }
+}
+
+function openEyeBreakModal() {
+  const modal = document.getElementById('eyeBreakModal');
+  if (!modal) return;
+  modal.classList.remove('hidden');
+  modal.classList.add('flex');
+  let left = 20;
+  const counter = document.getElementById('eyeBreakSeconds');
+  const timer = setInterval(() => {
+    left = Math.max(0, left - 1);
+    if (counter) counter.innerText = left;
+    if (left === 0) clearInterval(timer);
+  }, 1000);
+}
+
+function closeEyeBreakModal() {
+  const modal = document.getElementById('eyeBreakModal');
+  if (modal) { modal.classList.add('hidden'); modal.classList.remove('flex'); }
+}
+
+function checkQuotaWarnings() {
+  if (isPaused || remainingSeconds <= 0) return;
+  hadTimeLeft = true;
+  warnedThresholds = new Set([...warnedThresholds].filter(m => remainingSeconds <= m * 60 + 60));
+  for (const minutes of [...WARNING_MINUTES].sort((a, b) => a - b)) {
+    if (remainingSeconds <= minutes * 60 && !warnedThresholds.has(minutes)) {
+      WARNING_MINUTES.filter(m => m >= minutes).forEach(m => warnedThresholds.add(m));
+      const left = Math.ceil(remainingSeconds / 60);
+      showToast(`⏳ Còn ${left} phút nữa là hết giờ hôm nay. Em nhớ lưu bài nhé!`);
+      recordEvent('quota_warning', `Còn ${left} phút`, remainingSeconds);
+      break;
+    }
+  }
+}
+
+function startGracePeriod() {
+  if (graceDeadline) return;
+  graceDeadline = Date.now() + GRACE_SECONDS * 1000;
+  const banner = document.getElementById('graceBanner');
+  if (banner) banner.hidden = false;
+  tickGracePeriod();
+}
+
+function cancelGracePeriod() {
+  graceDeadline = null;
+  const banner = document.getElementById('graceBanner');
+  if (banner) banner.hidden = true;
+}
+
+function tickGracePeriod() {
+  if (!graceDeadline) return;
+  const left = Math.max(0, Math.ceil((graceDeadline - Date.now()) / 1000));
+  const counter = document.getElementById('graceSeconds');
+  if (counter) counter.innerText = left;
+  if (left === 0) {
+    cancelGracePeriod();
+    handleTimeExpired();
+  }
+}
+
+function applyPauseState(pausedUntil) {
+  isPaused = Boolean(pausedUntil);
+  const banner = document.getElementById('pauseBanner');
+  if (banner) banner.hidden = !isPaused;
+  if (isPaused) cancelGracePeriod();
+}
+
+async function syncUsage(record = true) {
+  if (usageSyncPending || !childId) return;
+  usageSyncPending = true;
+  try {
+    const active = record && !waitingForSetup && !isLocked && (!document.hidden || window.ogkDesktop);
+    const response = await fetch('/api/child/web-usage', { method: active ? 'POST' : 'GET' });
+    if (!response.ok) return;
+    const usage = await response.json();
+    remainingSeconds = usage.remaining_seconds;
+    totalSeconds = usage.quota_minutes * 60;
+    applyPauseState(usage.paused_until);
+    if (!waitingForSetup) {
+      if (usage.lock_reason && !manuallyLocked) {
+        manuallyLocked = true;
+        showLockOverlay(usage.lock_reason);
+      } else if (usage.lock_reason === null && manuallyLocked) {
+        hideLockOverlay();
       }
-    } else if (remainingSeconds <= 0 && !isTimeExpired) {
-      handleTimeExpired();
+      if (usage.schedule_blocked && !scheduleLocked && !isPaused) {
+        scheduleLocked = true;
+        cancelGracePeriod();
+        showLockOverlay("Đã đến giờ nghỉ theo lịch của ba mẹ");
+      } else if (!usage.schedule_blocked && scheduleLocked) {
+        scheduleLocked = false;
+        hideLockOverlay();
+      }
+      if (isPaused) {
+        if (isTimeExpired && !manuallyLocked) hideLockOverlay();
+      } else if (remainingSeconds === 0 && !isTimeExpired) {
+        // Đang dùng mà hết giờ: ân hạn 60 giây; mở máy khi đã hết giờ: khóa ngay.
+        if (hadTimeLeft) startGracePeriod();
+        else handleTimeExpired();
+      } else if (remainingSeconds > 0) {
+        cancelGracePeriod();
+        if (!scheduleLocked) checkQuotaWarnings();
+        if (isTimeExpired) {
+          isTimeExpired = false;
+          timeExpiredNotified = false;
+          if (!manuallyLocked) hideLockOverlay();
+        }
+      }
     }
     updateTimeDisplay();
-  }, 1000);
+  } catch (err) {
+    console.warn("Không thể đồng bộ thời gian:", err);
+  } finally {
+    usageSyncPending = false;
+  }
 }
 
 // Xử lý khi hết giờ sử dụng trong ngày (Khóa tuyệt đối, đóng toàn bộ app và báo cho phụ huynh)
@@ -303,7 +473,7 @@ function updateTimeDisplay() {
     displayedTimelineMinute = minute;
     OgkTimeline.render("todayTimeline", currentPolicy?.schedule_matrix);
   }
-  const remMinutes = Math.floor(remainingSeconds / 60);
+  const remMinutes = Math.ceil(remainingSeconds / 60);
   const totMinutes = Math.floor(totalSeconds / 60);
   const percent = totalSeconds > 0 ? Math.min(100, Math.max(0, (remainingSeconds / totalSeconds) * 100)) : 0;
 
@@ -340,11 +510,12 @@ function updateTimeDisplay() {
 // --- 4. TẢI CHÍNH SÁCH TỪ SERVER ---
 async function loadInitialPolicy() {
   try {
-    const res = await fetch(`/policy/${childId}`);
+    const res = await fetch('/api/child/policy');
     if (res.ok) {
       const policy = await res.json();
       if (policy.version < currentPolicy?.version) return;
       currentPolicy = policy;
+      applyPauseState(policy.paused_until);
       applyPolicy(currentPolicy);
     }
   } catch (err) {
@@ -357,11 +528,6 @@ function applyPolicy(policy) {
 
   const now = new Date();
   const isWeekend = now.getDay() === 0 || now.getDay() === 6;
-  const quotaMin = isWeekend ? (policy.daily_quota_weekend_min ?? 180) : (policy.daily_quota_weekday_min ?? 120);
-
-  const nextTotal = quotaMin * 60;
-  remainingSeconds = Math.max(0, Math.min(nextTotal, remainingSeconds + nextTotal - totalSeconds));
-  totalSeconds = nextTotal;
 
   // Cập nhật chế độ hiển thị
   const modeBadge = document.getElementById('modeBadge');
@@ -381,24 +547,6 @@ function applyPolicy(policy) {
     if (nameEl) nameEl.innerText = policy.child_name;
     document.title = `Người Bạn Đồng Hành — Trạm Học Tập (${policy.child_name})`;
   }
-
-  // Cập nhật mã PIN phụ huynh
-  if (policy.lock_pin) {
-    configuredParentPin = String(policy.lock_pin).trim();
-  }
-
-  // Cập nhật trạng thái cho phép của ứng dụng theo danh sách cấm
-  const blockedList = (policy.blocked_domains || '').toLowerCase().split(',').map(s => s.trim()).filter(Boolean);
-  APPS.forEach(app => {
-    try {
-      const urlHost = new URL(app.url).hostname.toLowerCase();
-      const isDomainBlocked = blockedList.some(b => urlHost.includes(b)) || DEFAULT_BLOCKED_DOMAINS.some(d => urlHost.includes(d) && !app.allowed);
-      if (isDomainBlocked) {
-        app.allowed = false;
-        app.blockReason = 'Ứng dụng/Tên miền bị phụ huynh tạm khóa';
-      }
-    } catch (e) {}
-  });
 
   renderApps();
   displayedTimelineMinute = undefined;
@@ -431,6 +579,12 @@ function clearSearchInput() {
 function renderApps() {
   const grid = document.getElementById('appGrid');
   if (!grid) return;
+  const section = document.getElementById('appsSection');
+  if (section) section.hidden = APPS.length === 0; // Chưa có app nào thì ẩn cả mục, chỉ còn thanh tìm kiếm
+  if (APPS.length === 0) {
+    grid.innerHTML = '';
+    return;
+  }
 
   const rawKeyword = (document.getElementById('searchAppInput')?.value || '').trim().toLowerCase();
   const noToneKeyword = removeVietnameseTones(rawKeyword);
@@ -670,6 +824,20 @@ function isDomainBlocked(domain) {
  *   + Nếu hợp lệ: Nạp trực tiếp URL thật vào khung iframe nội bộ, thanh tiêu đề có tên trang và nút Đóng [✕].
  *   + Cấu hình Google SafeSearch tham chiếu: https://www.google.com/search?q=&safe=active&ssui=on&igu=1
  */
+// Tên các tên miền phụ huynh đã chặn (vd. "tiktok.com" → "tiktok") cũng được coi là từ khóa cấm khi trẻ gõ vào thanh tìm kiếm.
+function matchParentBlockedName(query) {
+  const raw = currentPolicy?.blocked_domains || '';
+  const domains = String(raw).split(/[\s,;]+/).map(d => d.trim().toLowerCase().replace(/^www\./, '')).filter(Boolean);
+  if (!domains.length) return '';
+  const text = normalizeQuery(removeVietnameseTones(query));
+  const words = new Set(text.split(/[^a-z0-9]+/).filter(Boolean));
+  for (const domain of domains) {
+    const label = domain.split('.')[0];
+    if (text.includes(domain) || (label.length >= 4 && words.has(label))) return domain;
+  }
+  return '';
+}
+
 function handleGoogleOrDomainSearch() {
   if (isTimeExpired || remainingSeconds <= 0 || isLocked) {
     showToast("⌛ Đã hết thời gian sử dụng hoặc máy đang khóa! Toàn bộ ứng dụng đã bị khóa.");
@@ -689,6 +857,10 @@ function handleGoogleOrDomainSearch() {
 
   // 1. KIỂM DUYỆT TỪ KHÓA TÌM KIẾM ĐẦU VÀO (KEYWORD MODERATION)
   const kwCheck = checkRestrictedKeyword(rawQuery);
+  if (!kwCheck.isRestricted) {
+    const named = matchParentBlockedName(rawQuery);
+    if (named) { kwCheck.isRestricted = true; kwCheck.matchedKeyword = named; }
+  }
   if (kwCheck.isRestricted) {
     showViolationBlockModal(rawQuery, "keyword");
     triggerViolationAlert(rawQuery, "keyword", "Từ khóa cấm");
@@ -697,70 +869,61 @@ function handleGoogleOrDomainSearch() {
     return;
   }
 
-  // 2. NẾU NGƯỜI DÙNG NHẬP URL HOẶC TÊN MIỀN
-  const hasProtocol = /^https?:\/\//i.test(rawQuery);
-  const domainPattern = /^([a-zA-Z0-9-]+\.)+[a-zA-Z]{2,}(\/.*)?$/;
-  if (!/\s/.test(rawQuery) && (hasProtocol || domainPattern.test(rawQuery))) {
-    const targetUrl = hasProtocol ? rawQuery : `https://${rawQuery}`;
-    const targetDomain = extractDomain(targetUrl);
-    const domainKwCheck = checkRestrictedKeyword(targetDomain);
-    if (domainKwCheck.isRestricted || isDomainBlocked(targetDomain)) {
-      showViolationBlockModal(targetDomain, "web");
-      triggerViolationAlert(targetDomain, "web", "Tên miền cấm");
-      logAccess(targetDomain, "Trang web", "blocked");
-      showToast("🛑 Nội dung hoặc tên miền này đã bị ba mẹ hạn chế truy cập!");
+  const looksLikeAddress = /^https?:|^[^\s/]+\.[a-z]{2,}(?:[/?#:]|$)/i.test(rawQuery);
+  if (looksLikeAddress) {
+    const target = extractDomain(rawQuery.includes('://') ? rawQuery : "https://" + rawQuery);
+    if (target !== 'google.com' && target !== 'www.google.com') {
+      showViolationBlockModal(target || rawQuery, "web");
+      triggerViolationAlert(target || rawQuery, "web", "Chỉ cho phép Google Tìm kiếm");
+      logAccess(target || rawQuery, "Trang web", "blocked");
       return;
     }
-    logAccess(targetDomain, "Trang web", "allowed");
-    openInAppBrowser(targetUrl, targetDomain);
-    return;
   }
 
-  // Mặc định lọc danh sách ứng dụng cục bộ
-  filterApps();
+  const google = new URL("https://www.google.com/search");
+  google.search = new URLSearchParams({q: rawQuery, safe: 'active', igu: '1', udm: '14'});
+  openInAppBrowser(google.href, "Google Tìm kiếm");
 }
 
 function openInAppBrowser(url, title) {
-  if (isTimeExpired || remainingSeconds <= 0 || isLocked) {
-    showToast("⌛ Đã hết thời gian sử dụng hoặc máy đang khóa! Toàn bộ ứng dụng đã bị khóa.");
+  if (waitingForSetup || isTimeExpired || remainingSeconds <= 0 || isLocked) return;
+
+  let search;
+  try {
+    search = new URL(url);
+  } catch (_) {
     return;
   }
-  if (isLocked) {
-    showToast("⚠️ Phiên làm việc đang bị khóa, không thể mở ứng dụng.");
-    return;
-  }
-
-  // BƯỚC 1: Trích xuất tên miền từ URL
-  const urlHost = extractDomain(url);
-
-  // BƯỚC 2: So khớp Policy (Kiểm tra Domain Blacklist)
-  if (isDomainBlocked(urlHost)) {
-    // Không mở iframe/modal, hiển thị thông báo nội bộ và báo cáo vi phạm realtime về Phụ huynh
-    showViolationBlockModal(title || urlHost, "web");
-    triggerViolationAlert(title || urlHost, "web");
-    showToast("🛑 Trang web / Ứng dụng này đã bị ba mẹ chặn truy cập!");
+  if (search.origin !== 'https://www.google.com' || search.pathname !== '/search' ||
+      isDomainBlocked(search.hostname)) {
+    showViolationBlockModal(search.hostname, 'web');
+    triggerViolationAlert(search.hostname, 'web');
+    logAccess(search.hostname, 'Trang web', 'blocked');
     return;
   }
 
-  // Domain hợp lệ -> Nạp trực tiếp URL thật vào khung iframe nội bộ
+  search.searchParams.set('safe', 'active');
+  search.searchParams.set('udm', '14');
+  logAccess(search.searchParams.get('q') || title, 'Tìm kiếm', 'allowed');
+  if (window.ogkDesktop) {
+    const showSearchError = () => showToast("Google Tìm kiếm chưa tải được. Hãy thử lại sau.");
+    Promise.resolve(window.ogkDesktop.searchGoogle(search.searchParams.get('q') || ''))
+      .then(opened => { if (opened === false) showSearchError(); })
+      .catch(showSearchError);
+    return;
+  }
+
   const modal = document.getElementById('inAppBrowserModal');
   const frame = document.getElementById('internalBrowserFrame');
-  const urlDisplay = document.getElementById('browserUrlDisplay');
-  const titleDisplay = document.getElementById('browserTitleDisplay');
-
   if (!modal || !frame) return;
-
-  if (titleDisplay) titleDisplay.innerText = title || urlHost;
-  if (urlDisplay) urlDisplay.innerText = url;
-
-  frame.removeAttribute('srcdoc');
-  // Nạp trực tiếp URL thật vào khung iframe nội bộ (hết lỗi màn hình trắng proxy; /proxy/web?url= dự phòng)
-  frame.src = url;
-
+  document.getElementById('browserTitleDisplay').innerText = title;
+  document.getElementById('browserUrlDisplay').innerText = search.origin;
+  frame.src = search.href;
   modal.classList.add('active');
 }
 
 function closeInAppBrowser() {
+  window.ogkDesktop?.closeGoogle();
   const modal = document.getElementById('inAppBrowserModal');
   const frame = document.getElementById('internalBrowserFrame');
   if (modal) modal.classList.remove('active');
@@ -797,19 +960,33 @@ function closeViolationBlockModal() {
 
 // Ghi nhận nhật ký truy cập vào cơ sở dữ liệu
 function logAccess(targetName, targetType, status) {
-  try {
-    fetch('/api/access-log', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        child_id: childId,
-        device_id: 'CHILD-PC',
-        target_name: String(targetName || 'Không xác định'),
-        target_type: String(targetType || 'Trang web'),
-        status: String(status || 'allowed')
-      })
-    }).catch(() => {});
-  } catch (e) {}
+  if (!childId) return;
+  fetch('/api/child/access-log', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      target_name: String(targetName || 'Không xác định').slice(0, 255),
+      target_type: String(targetType || 'Trang web'),
+      status: status === 'blocked' ? 'blocked' : 'allowed'
+    })
+  }).catch(() => {});
+}
+
+// Ghi một sự kiện chuẩn 7 trường (kèm khóa chống trùng)
+function recordEvent(type, subject, durationSec = 0) {
+  if (!childId) return;
+  fetch('/api/child/events', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify([{
+      ts: new Date().toISOString(),
+      type,
+      subject: String(subject || '').slice(0, 255),
+      duration_sec: Math.max(0, Math.round(durationSec)),
+      policy_id: currentPolicy?.id || null,
+      idempotency_key: `${Date.now()}-${Math.random().toString(36).slice(2, 12)}`
+    }])
+  }).catch(() => {});
 }
 
 // Bắn sự kiện cảnh báo vi phạm thời gian thực về Phụ huynh qua WebSocket
@@ -827,26 +1004,7 @@ function triggerViolationAlert(targetName, targetType, violationType = "Từ kh�
     }));
   }
 
-  // Ghi nhận sự kiện vào database thông qua API
-  try {
-    let eventType = 'blocked_domain';
-    if (targetType === 'app') eventType = 'blocked_app';
-    else if (targetType === 'query_filter' || targetType === 'keyword') eventType = 'query_filter';
-
-    fetch('/events/', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        ts: new Date().toISOString(),
-        device_id: 'CHILD-PC',
-        child_id: childId,
-        type: eventType,
-        subject: targetName,
-        duration_sec: 0,
-        policy_id: currentPolicy?.id || 1
-      })
-    }).catch(() => {});
-  } catch (e) {}
+  // Sự kiện chặn do logAccess() ghi (máy chủ tự tạo đúng một sự kiện) nên không ghi thêm ở đây, tránh đếm đôi.
 }
 
 // --- 7. CƠ CHẾ IN-PAGE LOCK OVERLAY (SỬA DỨT ĐIỂM FULLSCREEN BUG) ---
@@ -880,8 +1038,17 @@ function showLockOverlay(reason = "Đã hết thời gian sử dụng hoặc ba 
 }
 
 function hideLockOverlay() {
+  manuallyLocked = false;
+  if (scheduleLocked) {
+    showToast("⏰ Đang là giờ nghỉ theo lịch của ba mẹ, chưa mở lại được.");
+    return;
+  }
+  if (remainingSeconds <= 0 && !isPaused) {
+    if (!isTimeExpired) handleTimeExpired();
+    return;
+  }
   isLocked = false;
-  if (remainingSeconds > 0) {
+  if (remainingSeconds > 0 || isPaused) {
     isTimeExpired = false;
     timeExpiredNotified = false;
     enableAppInteractions();
@@ -903,26 +1070,21 @@ async function verifyParentPin() {
     return;
   }
 
-  // 1. Kiểm tra trực tiếp với PIN đã cấu hình từ Policy phụ huynh (nếu có và không rỗng)
-  if (configuredParentPin && pin === configuredParentPin) {
-    hideLockOverlay();
-    return;
-  }
-
-  // 2. Xác thực bảo mật từ Server API (so khớp chính xác 100% với database)
   try {
-    const res = await fetch('/api/settings/verify-pin', {
+    const res = await fetch('/api/child/verify-pin', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ child_id: childId, pin: pin })
+      body: JSON.stringify({ pin: pin, unlock_window: true })
     });
-    if (res.ok) {
-      const data = await res.json();
-      if (data.valid) {
-        if (pin) configuredParentPin = pin;
-        hideLockOverlay();
-        return;
-      }
+    const data = await res.json();
+    if (res.ok && data.valid) {
+      hideLockOverlay();
+      return;
+    }
+    if (res.status === 423 || res.status === 429) {
+      showToast(`⛔ ${data.detail}`);
+      if (pinInput) pinInput.value = '';
+      return;
     }
   } catch (e) {
     console.error("Lỗi xác thực PIN từ server:", e);
@@ -948,11 +1110,10 @@ function closeRequestTimeModal() {
 
 async function submitTimeRequest(minutes, reasonText) {
   try {
-    const res = await fetch('/requests/', {
+    const res = await fetch('/api/child/time-requests', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        child_id: childId,
         requested_minutes: minutes,
         reason: reasonText || `Bé xin thêm ${minutes} phút học tập`
       })
@@ -974,8 +1135,7 @@ function connectWebSocket() {
   if (ws && (ws.readyState === 0 || ws.readyState === 1)) return;
   const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
   const host = window.location.host;
-  const clientGuid = `child_web_${Math.random().toString(36).substring(2, 8)}`;
-  const wsUrl = `${protocol}//${host}/ws/child/${clientGuid}`;
+  const wsUrl = `${protocol}//${host}/ws/child`;
 
   try {
     ws = new WebSocket(wsUrl);
@@ -999,81 +1159,54 @@ function connectWebSocket() {
 
         // 1. Lệnh KHÓA CỬA SỔ (< 1s)
         if (cmd === 'lock' || cmd === 'lock_window' || cmd === 'lock_now') {
+          if (data.child_id != null && data.child_id !== childId) return;
+          manuallyLocked = true;
           showLockOverlay(reason);
         }
         // 2. Lệnh MỞ KHÓA CỬA SỔ
         else if (cmd === 'unlock' || cmd === 'unlock_window') {
+          if (data.child_id != null && data.child_id !== childId) return;
           hideLockOverlay();
         }
         // 3. Phụ huynh TRỪ GIỜ THỜI GIAN THỰC
         else if (cmd === 'time_deducted' || cmd === 'deduct_time') {
           if (data.child_id != null && data.child_id !== childId) return;
-          if (data.version != null && data.version <= (currentPolicy?.version ?? -1)) return;
-          if (data.version != null && currentPolicy) currentPolicy.version = data.version;
-          const deductMin = data.deduct_min || data.minutes || 15;
-          const weekday = new Date().getDay();
-          const quota = weekday === 0 || weekday === 6 ? data.new_weekend_quota : data.new_weekday_quota;
-          const nextTotal = Number.isFinite(quota) ? quota * 60 : Math.max(0, totalSeconds - deductMin * 60);
-          remainingSeconds = Math.max(0, Math.min(nextTotal, remainingSeconds + nextTotal - totalSeconds));
-          totalSeconds = nextTotal;
-          updateTimeDisplay();
-          showToast(`⚡ Ba mẹ đã trừ bớt ${deductMin} phút (${reason})`);
-          if (remainingSeconds <= 0) {
-            handleTimeExpired();
-          }
+          syncUsage(false);
+          const deducted = data.deduct_min ?? data.minutes;
+          if (deducted > 0) showToast(`⚡ Ba mẹ đã trừ bớt ${deducted} phút (${reason})`);
         }
         // 4. Phụ huynh DUYỆT THÊM GIỜ
         else if (cmd === 'extend_time') {
-          const grantedMin = data.granted_minutes || 15;
           if (data.child_id != null && data.child_id !== childId) return;
-          if (data.policy_version != null && data.policy_version <= (currentPolicy?.version ?? -1)) return;
-          if (data.policy_version != null && currentPolicy) currentPolicy.version = data.policy_version;
-          remainingSeconds += grantedMin * 60;
-          totalSeconds += grantedMin * 60;
-          isTimeExpired = false;
-          timeExpiredNotified = false;
-          enableAppInteractions();
-          updateTimeDisplay();
-          if (isLocked) {
-            hideLockOverlay();
+          syncUsage(false);
+          if (data.granted_minutes) {
+            showToast(`🎉 Ba Mẹ đã duyệt thêm cho con +${data.granted_minutes} phút!`);
           }
-          showToast(`🎉 Tuyệt vời! Ba Mẹ đã duyệt thêm cho con +${grantedMin} phút!`);
         }
         // 5. Cập nhật chính sách mới
         else if (cmd === 'sync_policy') {
           loadInitialPolicy();
+          syncUsage(false);
         }
         // 6. Phụ huynh yêu cầu xem màn hình trẻ (Cần sự đồng thuận)
         else if (cmd === 'request_screen_consent' || cmd === 'request_screen') {
-          handleScreenConsentRequest();
+          handleScreenConsentRequest(data.request_id);
         }
         // 7. Phụ huynh yêu cầu dừng chia sẻ màn hình
         else if (cmd === 'stop_screen_share') {
-          stopScreenShare();
+          if (data.request_id === screenConsentId) stopScreenShare(false);
         }
-        // 8. Tín hiệu Phụ huynh HOÀN TẤT KHỞI TẠO BAN ĐẦU (Tên & PIN)
-        else if (cmd === 'init_completed') {
-          const newName = data.child_name || 'Bé yêu';
-          const nameEl = document.getElementById('childNameDisplay');
-          if (nameEl) nameEl.innerText = newName;
-          document.title = `Người Bạn Đồng Hành — Trạm Học Tập (${newName})`;
-          if (data.lock_pin) {
-            configuredParentPin = String(data.lock_pin).trim();
-          }
-          hideWaitingScreen();
-          showToast(`🎉 Ba mẹ đã hoàn tất thiết lập! Chào mừng ${newName} đến với Trạm Học Tập!`);
-        }
-        // 9. Phụ huynh cập nhật tên bé hoặc mã PIN bảo mật
+        // 8. Phụ huynh cập nhật hồ sơ của con
         else if (cmd === 'settings_updated') {
           if (data.child_name) {
-            const nameEl = document.getElementById('childNameDisplay');
-            if (nameEl) nameEl.innerText = data.child_name;
-            document.title = `Người Bạn Đồng Hành — Trạm Học Tập (${data.child_name})`;
-            showToast(`🔔 Ba Mẹ đã cập nhật: Tên của con là "${data.child_name}"`);
+            setChildName(data.child_name);
+            showToast(`🔔 Ba Mẹ đã cập nhật hồ sơ: "${data.child_name}"`);
           }
-          if (data.lock_pin) {
-            configuredParentPin = String(data.lock_pin).trim();
-          }
+          if (waitingForSetup) checkInitializationStatus();
+        }
+        // 9. Phụ huynh hủy phiên của cổng học tập
+        else if (cmd === 'session_revoked') {
+          showPairingForm();
         }
         // 10. Tin nhắn Chat thời gian thực từ Phụ huynh (Hoạt động cả khi máy con bị khóa)
         else if (cmd === 'chat_message') {
@@ -1104,7 +1237,12 @@ function connectWebSocket() {
       }
     };
 
-    ws.onclose = () => {
+    ws.onclose = (event) => {
+      stopScreenShare();
+      if (event && event.code === 4401) {
+        showPairingForm();
+        return;
+      }
       console.warn("[WS] Mất kết nối WebSocket, đang thử kết nối lại sau 3s...");
       const wsBadge = document.getElementById('wsStatusBadge');
       if (wsBadge) {
@@ -1195,20 +1333,27 @@ function showToast(msg) {
 let screenStream = null;
 let screenCaptureInterval = null;
 let isSharingScreenActive = false;
+let screenConsentId = null;
 
-function handleScreenConsentRequest() {
+function handleScreenConsentRequest(requestId) {
+  if (!requestId || isSharingScreenActive) return;
+  screenConsentId = requestId;
   const modal = document.getElementById('screenConsentModal');
   if (modal) modal.style.display = 'flex';
 }
 
 async function respondScreenConsent(approved) {
+  const requestId = screenConsentId;
+  if (!requestId || !ws || ws.readyState !== WebSocket.OPEN) return;
   const modal = document.getElementById('screenConsentModal');
   if (modal) modal.style.display = 'none';
 
   if (!approved) {
+    screenConsentId = null;
     if (ws && ws.readyState === WebSocket.OPEN) {
       ws.send(JSON.stringify({
         type: 'consent_response',
+        request_id: requestId,
         approved: false,
         reason: 'Trẻ em đã từ chối yêu cầu chia sẻ màn hình.'
       }));
@@ -1217,9 +1362,10 @@ async function respondScreenConsent(approved) {
     return;
   }
 
-  // Nếu đồng ý, xin quyền stream màn hình tab trực tiếp (Auto Share Tab)
+  if (isSharingScreenActive || !ws || ws.readyState !== WebSocket.OPEN) return;
+  const consentSocket = ws;
   try {
-    screenStream = await navigator.mediaDevices.getDisplayMedia({
+    const stream = await navigator.mediaDevices.getDisplayMedia({
       video: {
         displaySurface: "browser",
         cursor: "always",
@@ -1231,12 +1377,19 @@ async function respondScreenConsent(approved) {
       systemAudio: "exclude"
     });
 
+    if (ws !== consentSocket || consentSocket.readyState !== WebSocket.OPEN
+        || screenConsentId !== requestId || isSharingScreenActive) {
+      stream.getTracks().forEach(track => track.stop());
+      return;
+    }
+    screenStream = stream;
     isSharingScreenActive = true;
 
     // Thông báo cho server là đã đồng ý
     if (ws && ws.readyState === WebSocket.OPEN) {
       ws.send(JSON.stringify({
         type: 'consent_response',
+        request_id: requestId,
         approved: true
       }));
     }
@@ -1249,6 +1402,7 @@ async function respondScreenConsent(approved) {
     const video = document.createElement('video');
     video.srcObject = screenStream;
     await video.play();
+    if (screenStream !== stream) return;
 
     const canvas = document.createElement('canvas');
     const ctx = canvas.getContext('2d');
@@ -1291,8 +1445,8 @@ async function respondScreenConsent(approved) {
           // Xuất Binary Blob JPEG 0.5 và gửi thẳng qua WebSocket
           canvas.toBlob((blob) => {
             try {
-              if (blob && ws && ws.readyState === WebSocket.OPEN && ws.bufferedAmount === 0) {
-                ws.send(blob);
+              if (screenStream === stream && blob && consentSocket.readyState === WebSocket.OPEN && consentSocket.bufferedAmount === 0) {
+                consentSocket.send(blob);
               }
             } catch (sendErr) {
               console.warn("Lỗi gửi binary frame:", sendErr);
@@ -1317,10 +1471,13 @@ async function respondScreenConsent(approved) {
     showToast("✓ Đang chia sẻ màn hình trực tiếp với Ba Mẹ.");
   } catch (err) {
     console.error("Không thể chia sẻ màn hình:", err);
-    isSharingScreenActive = false;
-    if (ws && ws.readyState === WebSocket.OPEN) {
-      ws.send(JSON.stringify({
+    if (ws !== consentSocket || consentSocket.readyState !== WebSocket.OPEN || screenConsentId !== requestId) return;
+    const wasSharing = isSharingScreenActive;
+    stopScreenShare();
+    if (!wasSharing && consentSocket.readyState === WebSocket.OPEN) {
+      consentSocket.send(JSON.stringify({
         type: 'consent_response',
+        request_id: requestId,
         approved: false,
         reason: 'Không thể truy cập màn hình: ' + err.message
       }));
@@ -1329,10 +1486,12 @@ async function respondScreenConsent(approved) {
   }
 }
 
-function stopScreenShare() {
-  if (!isSharingScreenActive && !screenStream && !screenCaptureInterval) {
-    return;
-  }
+function stopScreenShare(notifyServer = true) {
+  const wasSharing = isSharingScreenActive;
+  screenConsentId = null;
+  const modal = document.getElementById('screenConsentModal');
+  if (modal) modal.style.display = 'none';
+  if (!wasSharing && !screenStream && !screenCaptureInterval) return;
   isSharingScreenActive = false;
   if (screenCaptureInterval) {
     clearInterval(screenCaptureInterval);
@@ -1345,7 +1504,7 @@ function stopScreenShare() {
   const badge = document.getElementById('screenShareIndicator');
   if (badge) badge.style.display = 'none';
 
-  if (ws && ws.readyState === WebSocket.OPEN) {
+  if (notifyServer && ws && ws.readyState === WebSocket.OPEN) {
     ws.send(JSON.stringify({
       type: 'stop_screen_share'
     }));
@@ -1474,6 +1633,54 @@ function escapeHtml(str) {
     .replace(/'/g, '&#039;');
 }
 
+// --- 12b. MÀN HÌNH MINH BẠCH CHO TRẺ ---
+function openModalById(id) {
+  const modal = document.getElementById(id);
+  if (modal) { modal.classList.remove('hidden'); modal.classList.add('flex'); }
+}
+
+function closeModalById(id) {
+  const modal = document.getElementById(id);
+  if (modal) { modal.classList.add('hidden'); modal.classList.remove('flex'); }
+}
+
+async function openTodayActivityModal() {
+  openModalById('todayActivityModal');
+  try {
+    const res = await fetch('/api/child/today');
+    if (!res.ok) return;
+    const data = await res.json();
+    document.getElementById('todaySummaryText').innerText =
+      `Hôm nay em đã dùng máy ${data.used_minutes} phút trên tổng ${data.quota_minutes} phút, còn ${data.remaining_minutes} phút.`;
+    const item = (icon, title, detail, blocked) =>
+      `<li class="flex justify-between bg-slate-800/60 rounded-xl px-3 py-2"><span>${icon} ${escapeHtml(title)}</span><span class="${blocked ? 'text-rose-300' : 'text-slate-300'}">${detail}</span></li>`;
+    document.getElementById('todayAppsList').innerHTML = data.apps.map(app =>
+      item('🧩', app.name, app.blocked ? `bị chặn ${app.blocked} lần` : `${Math.round(app.minutes)} phút`, app.blocked)).join('')
+      || '<li class="text-slate-400 italic">Chưa dùng ứng dụng nào.</li>';
+    document.getElementById('todayWebsitesList').innerHTML = data.websites.map(site =>
+      item('🌐', site.domain, site.blocked ? `bị chặn ${site.blocked} lần` : `${site.visits} lượt`, site.blocked)).join('')
+      || '<li class="text-slate-400 italic">Chưa vào trang web nào.</li>';
+  } catch (e) {}
+}
+
+function closeTodayActivityModal() { closeModalById('todayActivityModal'); }
+
+async function openAuditLogModal() {
+  openModalById('auditLogModal');
+  try {
+    const res = await fetch('/api/child/audit-log');
+    if (!res.ok) return;
+    const entries = await res.json();
+    document.getElementById('childAuditList').innerHTML = entries.map(entry => `
+      <li class="bg-slate-800/60 rounded-xl px-3 py-2">
+        <div class="font-bold text-white">${escapeHtml(entry.action_label)}</div>
+        <div class="text-xs text-slate-400">${new Date(entry.ts).toLocaleString('vi-VN')} · ${escapeHtml(entry.actor_name || (entry.actor_role === 'child-view' ? 'Em' : 'Ba mẹ'))}</div>
+      </li>`).join('') || '<li class="text-slate-400 italic">Ba mẹ chưa thay đổi gì.</li>';
+  } catch (e) {}
+}
+
+function closeAuditLogModal() { closeModalById('auditLogModal'); }
+
 // --- 13. XỬ LÝ ĐÓNG MODAL QUA PHÍM ESCAPE & BACKDROP CLICK ---
 window.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' || e.key === 'Esc') {
@@ -1482,6 +1689,9 @@ window.addEventListener('keydown', (e) => {
     closeRequestTimeModal();
     closeMockAppModal();
     closeViolationBlockModal();
+    closeTodayActivityModal();
+    closeAuditLogModal();
+    closeEyeBreakModal();
     const consentModal = document.getElementById('screenConsentModal');
     if (consentModal && consentModal.style.display !== 'none' && !consentModal.classList.contains('hidden')) {
       respondScreenConsent(false);
@@ -1494,5 +1704,7 @@ document.addEventListener('click', (e) => {
   if (e.target.id === 'requestTimeModal') closeRequestTimeModal();
   if (e.target.id === 'mockAppModal') closeMockAppModal();
   if (e.target.id === 'violationBlockModal') closeViolationBlockModal();
+  if (e.target.id === 'todayActivityModal') closeTodayActivityModal();
+  if (e.target.id === 'auditLogModal') closeAuditLogModal();
   if (e.target.id === 'screenConsentModal') respondScreenConsent(false);
 });

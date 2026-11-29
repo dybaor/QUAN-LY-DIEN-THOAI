@@ -10,21 +10,19 @@ Thư mục `dist_package/` (hoặc file nén `dist/OGK_Deploy_Package_x64.zip`) 
 
 ```text
 dist_package/
-├── Start_App.bat              # [1-CLICK LAUNCHER] Bật Server + Web Dashboard + Agent + Child UI
-├── Stop_App.bat               # [1-CLICK SHUTDOWN] Tắt sạch sẽ toàn bộ dịch vụ khi kết thúc
+├── Start_App.bat              # Launcher duy nhất: --server-only, --with-agent, --with-dns, --reset, --stop
 │
-├── ogk_server.exe             # Máy chủ Web Dashboard (FastAPI + Uvicorn + SQLite WAL, ~24 MB)
-├── agent_service.exe          # Service giám sát máy con (Chặn SHA-256, đo giờ, khóa máy, ~15 MB)
-├── child_client.exe           # Giao diện Máy Con (Xem hạn mức, Xin thêm giờ, Đồng thuận giám sát, ~25 MB)
-├── dns_proxy.exe              # Máy chủ DNS Proxy lọc mạng UDP port 53 (~14 MB)
+├── ogk_server.exe             # Máy chủ OGK + Dashboard phụ huynh + Cổng học tập của trẻ
+├── agent_service.exe          # Agent (Windows Service; lệnh enroll / debug / uninstall)
+├── ogk_tray.exe               # Biểu tượng khay hệ thống bắt buộc trong phiên của trẻ
+├── dns_proxy.exe              # DNS Proxy UDP 53: 6 nhóm nội dung, SafeSearch, chặn DoH
 │
 ├── templates/                 # Giao diện Web Dashboard HTML5/Tailwind/Chart.js
 │   └── dashboard.html         # Trang quản trị phụ huynh 100% trực quan
 │
 ├── blocklist.json             # Danh mục hơn 200 tên miền web đen & DoH Canary
-├── install_service.bat        # Đăng ký Agent làm Windows Service LocalSystem (Auto restart 5s - M5)
-├── uninstall_service.bat      # Gỡ bỏ sạch sẽ Windows Service khỏi hệ thống
-├── start_proxy.bat            # Khởi chạy DNS Proxy Server (yêu cầu Admin)
+├── install_service.bat        # Ghép đôi + Windows Service LocalSystem (tự khởi động lại 5s) + khay hệ thống
+├── uninstall_service.bat      # Gỡ cài đặt (bắt buộc tài khoản phụ huynh, có audit log)
 ├── SHA256SUMS.txt             # Bảng mã băm xác thực tính toàn vẹn phần mềm
 └── HUONG_DAN_CAI_DAT.txt      # Tóm tắt các bước chạy nhanh dưới 5 phút
 ```
@@ -33,6 +31,25 @@ dist_package/
 
 ## II. HƯỚNG DẪN KHỞI CHẠY TRỰC TIẾP TRÊN MÁY SẠCH (ZERO-CLI)
 
+### Phụ huynh dùng điện thoại và máy trẻ dùng Windows trong LAN
+
+1. Trên máy chủ, chuẩn bị chứng chỉ TLS có tên DNS hoặc IP LAN khớp địa chỉ mở dashboard, cùng tệp khóa riêng. Cài CA của phòng lab vào kho tin cậy của thiết bị dùng trình duyệt nếu dùng CA nội bộ.
+2. Từ Command Prompt trong thư mục gói, đặt cấu hình rồi chạy máy chủ. Thay IP và đường dẫn mẫu bằng thông tin của máy chủ.
+
+   ```bat
+   set "OGK_HOST=192.168.1.20"
+   set "OGK_PORT=8000"
+   set "OGK_SSL_CERTFILE=C:\OGK-TLS\server.pem"
+   set "OGK_SSL_KEYFILE=C:\OGK-TLS\server-key.pem"
+   Start_App.bat --server-only
+   ```
+
+3. Cho phép TCP 8000 đến máy chủ từ mạng LAN dùng để thử. Trên điện thoại, mở `https://192.168.1.20:8000/`, đăng nhập và tạo mã ghép Agent. Lấy vân tay SHA-256 từ bản sao chứng chỉ máy chủ đáng tin cậy, ví dụ `openssl x509 -in server.pem -noout -fingerprint -sha256`. Dùng vân tay của chứng chỉ máy chủ được phục vụ qua TLS.
+4. Trên máy trẻ, giải nén ZIP và chạy `install_service.bat` bằng quyền quản trị. Nhập URL HTTPS, vân tay SHA-256, tên tài khoản Windows cục bộ chuẩn của trẻ và mã một lần. Đăng nhập bằng tài khoản đó để Tray xuất hiện, rồi kiểm tra Agent online trên dashboard. Cổng học tập tại `/child` cần mã riêng nếu cũng dùng trong demo.
+5. Sau khi khởi động lại máy trẻ, kiểm tra Agent và Tray hoạt động rồi thử **Khóa ngay phiên Windows**. DNS proxy có thể chạy riêng bằng `dns_proxy.exe` trong thư mục gói khi cần demo lọc DNS.
+
+### Demo dashboard và Cổng học tập trên một máy
+
 ### 👉 Cách 1: Khởi chạy Trọn gói 1-Click (Khuyên dùng khi Demo)
 1. Giải nén file `OGK_Deploy_Package_x64.zip` hoặc copy thư mục `dist_package` vào máy tính (Ví dụ: `C:\OGK_System`).
 2. Nhấp đúp chuột vào file **`Start_App.bat`**.
@@ -40,9 +57,9 @@ dist_package/
    - File `ogk_server.exe` tự khởi động ngầm.
    - Trình duyệt web mặc định (Chrome, Edge) **tự động mở thẳng** địa chỉ:
      👉 **`http://127.0.0.1:8000`**
-   - File `agent_service.exe` tự khởi động ngầm và kết nối WebSocket tức thì về Server.
-   - Huy hiệu kết nối ở góc phải Web Dashboard lập tức chuyển sang:
-     🟢 **"Trực tuyến (Realtime WebSocket)"**.
+   - Lần đầu, Dashboard yêu cầu tạo tài khoản phụ huynh (mật khẩu ≥ 10 ký tự) và hồ sơ trẻ.
+   - Để chạy kèm Agent debug: `Start_App.bat --with-agent` (máy cần ghép đôi trước bằng
+     `agent_service.exe enroll <MÃ>` với mã tạo ở mục "Thiết bị của trẻ").
 
 ---
 
@@ -54,7 +71,7 @@ Nếu muốn kiểm tra từng file thực thi độc lập:
 2. **Chạy Agent giám sát máy con:**
    - Nhấp đúp vào **`agent_service.exe`** (hoặc chạy qua `install_service.bat` bằng chuột phải chọn *Run as administrator* để đăng ký thành Windows Service).
 3. **Chạy DNS Proxy lọc mạng:**
-   - Chuột phải vào **`start_proxy.bat`** -> chọn **"Run as administrator"** (do mở cổng mạng UDP 53 yêu cầu quyền Admin).
+   - Mở Command Prompt bằng **"Run as administrator"** và chạy `Start_App.bat --with-dns` (cổng UDP 53 cần quyền Admin).
 
 ---
 
@@ -89,7 +106,7 @@ Kịch bản dưới đây được thiết kế để gây ấn tượng mạnh
 
 ---
 
-### 🎯 BƯỚC 2: Trình diễn Chặn Ứng dụng Bằng File Picker Tự Tính SHA-256 (Không cần gõ mã băm)
+### 🎯 BƯỚC 3: Trình diễn Chặn Ứng dụng Bằng File Picker Tự Tính SHA-256 (Không cần gõ mã băm)
 1. Cuộn chuột xuống mục **"🚫 Quản lý Ứng dụng Bị chặn"**.
 2. Nhấn vào nút: **"📁 Chọn file ứng dụng (.exe)..."**.
 3. Chọn một file thực thi bất kỳ trên máy (Ví dụ: `Notepad.exe`, `Calculator.exe` hoặc file game).
@@ -107,7 +124,7 @@ Kịch bản dưới đây được thiết kế để gây ấn tượng mạnh
 
 ---
 
-### 🎯 BƯỚC 3: Trình diễn Kéo chuột chỉnh Ma trận Lịch tuần 7x48 (Schedule Matrix)
+### 🎯 BƯỚC 4: Trình diễn Kéo chuột chỉnh Ma trận Lịch tuần 7x48 (Schedule Matrix)
 1. Cuộn đến mục **"📅 Ma trận Lịch Tuần Cho phép / Khóa máy"**.
 2. Giới thiệu bảng ma trận: 7 hàng (Thứ 2 đến Chủ Nhật) x 48 cột (mỗi ô là 30 phút, tổng cộng đúng 336 slot).
 3. **Thao tác trực quan:**
@@ -118,7 +135,7 @@ Kịch bản dưới đây được thiết kế để gây ấn tượng mạnh
 
 ---
 
-### 🎯 BƯỚC 4: Trình diễn Cửa sổ Trẻ Em (Mobile App Library & Tìm kiếm Thông minh)
+### 🎯 BƯỚC 5: Trình diễn Cửa sổ Trẻ Em (Mobile App Library & Tìm kiếm Thông minh)
 1. Khi chạy `Start_App.bat`, cửa sổ ứng dụng của trẻ sẽ tự động mở với thiết kế phong cách **Mobile Grid / Glassmorphism** hiện đại:
    - **Thanh trạng thái (Status Bar):** Đồng hồ kỹ thuật số trực tiếp, thời lượng còn lại hôm nay (`⏳ Còn lại: 105p / 120p`), biểu tượng Pin `100% 🔋` và Sóng `📶 5G`.
    - **Thư viện ứng dụng theo danh mục (App Folders):** 5 nhóm kính mờ: *Học tập (Chrome, Edge, Duolingo...)*, *Sáng tạo (Scratch, Python, Word...)*, *Mạng xã hội*, *Giải trí*, *Trò chơi*. Nhấp vào thư mục để mở rộng danh sách app bên trong.
@@ -134,7 +151,7 @@ Kịch bản dưới đây được thiết kế để gây ấn tượng mạnh
 
 ---
 
-### 🎯 BƯỚC 5: Trình diễn Cơ chế Đồng thuận Giám sát (Consent Dialog - Tuyệt đối không chụp lén)
+### 🎯 BƯỚC 6: Trình diễn Cơ chế Đồng thuận Giám sát (Consent Dialog - Tuyệt đối không chụp lén)
 1. Trên Web Dashboard của Phụ huynh, bấm nút: **"👁️ Xem màn hình"**.
 2. **Hệ thống minh bạch hoạt động:**
    - Agent **tuyệt đối không âm thầm chụp trộm**.
@@ -146,7 +163,7 @@ Kịch bản dưới đây được thiết kế để gây ấn tượng mạnh
 
 ---
 
-### 🎯 BƯỚC 6: Trình diễn Đóng phiên làm việc an toàn (Không làm sập nguồn máy tính)
+### 🎯 BƯỚC 7: Trình diễn Đóng phiên làm việc an toàn (Không làm sập nguồn máy tính)
 1. Trên Web Dashboard của Phụ huynh, bấm nút: **"🚪 Đóng phiên làm việc"**.
 2. Hộp thoại xác nhận hiện ra -> Bấm **OK**.
 3. **Phản ứng trên máy con:**
@@ -155,8 +172,8 @@ Kịch bản dưới đây được thiết kế để gây ấn tượng mạnh
 
 ---
 
-### 🎯 BƯỚC 7: Tắt toàn bộ hệ thống khi kết thúc
-Nhấp đúp chuột vào file **`Stop_App.bat`**: Toàn bộ tiến trình nền (Server, Agent, Child Launcher, Proxy) lập tức được giải phóng an toàn và sạch sẽ.
+### 🎯 BƯỚC 8: Tắt toàn bộ hệ thống khi kết thúc
+Chạy **`Start_App.bat --stop`**: máy chủ, Agent debug và DNS Proxy đều được dừng.
 
 ---
 

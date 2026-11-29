@@ -1,0 +1,206 @@
+"""
+OGK Tray UI — biểu tượng khay hệ thống chạy trong phiên đăng nhập của trẻ (KT-1, F5-6).
+
+- Luôn hiển thị biểu tượng OGK để trẻ biết máy đang được quản lý (không có chế độ ẩn).
+- Cảnh báo khi hết hạn mức và thực thi khóa Windows trong phiên của tài khoản trẻ được cấu hình.
+- Tooltip cho biết thời gian còn lại; menu chuột phải chỉ có mục mở Cổng học tập trên trình duyệt.
+- Mỗi giây gửi trạng thái phiên (nhàn rỗi, ứng dụng đang dùng, màn hình khóa) tới Agent Service qua named pipe.
+
+Chạy: `python tray_ui.py` (install_service.bat đăng ký tự khởi động khi người dùng đăng nhập).
+"""
+
+import json
+import os
+import sys
+import threading
+import time
+import webbrowser
+
+CURRENT_DIR = os.path.dirname(os.path.abspath(__file__))
+if CURRENT_DIR not in sys.path:
+    sys.path.insert(0, CURRENT_DIR)
+
+import pywintypes
+import win32api
+import win32con
+import win32gui
+import win32security
+import win32ts
+
+import settings
+import win_session
+
+WM_TRAY = win32con.WM_USER + 20
+WM_WTSSESSION_CHANGE = 0x02B1
+WTS_SESSION_LOCK = 0x7
+WTS_SESSION_UNLOCK = 0x8
+MENU_PORTAL = 1001
+BASE_TIP = "OGK Người Bạn Đồng Hành — máy đang được ba mẹ quản lý"
+
+
+def tooltip_text(status: dict) -> str:
+    if status.get("paused"):
+        extra = "Ba mẹ đang cho tạm nghỉ giới hạn"
+    elif status.get("schedule_lock"):
+        extra = "Đang trong giờ nghỉ theo lịch của ba mẹ"
+    elif status.get("quota_grace_left"):
+        extra = f"Hết giờ · còn {status['quota_grace_left']} giây để lưu bài"
+    elif status.get("quota_lock"):
+        extra = "Đã hết thời gian sử dụng hôm nay"
+    elif status.get("state") == "locked":
+        extra = "Đang khóa trong Cổng học tập"
+    elif "remaining_min" in status:
+        extra = f"Còn {status['remaining_min']} phút hôm nay"
+    else:
+        return BASE_TIP
+    return f"{BASE_TIP}\n{extra}"[:127]
+
+
+class TrayApp:
+    def __init__(self):
+        self.hwnd = None
+        self.status = {}
+        self._icon = None
+        self._ready = threading.Event()
+        self._session_locked = threading.Event()
+        self._session_lock_known = False
+        self._session_notifications = False
+
+    def start_in_thread(self):
+        threading.Thread(target=self.run, name="OGKTray", daemon=True).start()
+        self._ready.wait(5)
+        return self
+
+    def alive(self) -> bool:
+        return bool(self.hwnd) and bool(win32gui.IsWindow(self.hwnd))
+
+    def run(self):
+        wc = win32gui.WNDCLASS()
+        wc.hInstance = win32api.GetModuleHandle(None)
+        wc.lpszClassName = f"OGKTrayWindow{os.getpid()}"
+        wc.lpfnWndProc = {WM_TRAY: self._on_tray, win32con.WM_COMMAND: self._on_command,
+                          WM_WTSSESSION_CHANGE: self._on_session_change,
+                          win32con.WM_DESTROY: self._on_destroy}
+        atom = win32gui.RegisterClass(wc)
+        self.hwnd = win32gui.CreateWindow(atom, "OGK", 0, 0, 0, 0, 0, 0, 0, wc.hInstance, None)
+        self._icon = win32gui.LoadIcon(0, win32con.IDI_APPLICATION)
+        flags = win32gui.NIF_ICON | win32gui.NIF_MESSAGE | win32gui.NIF_TIP
+        win32gui.Shell_NotifyIcon(win32gui.NIM_ADD, (self.hwnd, 0, flags, WM_TRAY, self._icon, BASE_TIP))
+        try:
+            win32ts.WTSRegisterSessionNotification(self.hwnd, win32ts.NOTIFY_FOR_THIS_SESSION)
+            self._session_notifications = True
+        except pywintypes.error:
+            pass
+        self._ready.set()
+        win32gui.PumpMessages()
+
+    def _on_destroy(self, hwnd, msg, wparam, lparam):
+        if self._session_notifications:
+            win32ts.WTSUnRegisterSessionNotification(hwnd)
+        win32gui.Shell_NotifyIcon(win32gui.NIM_DELETE, (hwnd, 0))
+        win32gui.PostQuitMessage(0)
+        return 0
+
+    def _on_session_change(self, hwnd, msg, event, session_id):
+        if event == WTS_SESSION_LOCK:
+            self._session_locked.set()
+            self._session_lock_known = True
+        elif event == WTS_SESSION_UNLOCK:
+            self._session_locked.clear()
+            self._session_lock_known = True
+        return 0
+
+    def session_state(self) -> dict:
+        state = win_session.collect_state()
+        if self._session_lock_known:
+            state["locked"] = self._session_locked.is_set()
+        return state
+
+    def lock_session(self, username, timeout=1.5, *, valid_until=None):
+        """Chỉ báo thành công khi Windows xác nhận phiên đã khóa."""
+        if not self.alive() or not self._session_notifications:
+            return "tray_unavailable"
+        try:
+            expected_sid, _, _ = win32security.LookupAccountName(None, username)
+            current_sid, _, _ = win32security.LookupAccountName(None, win32api.GetUserNameEx(2))
+            if (current_sid != expected_sid
+                    or win32ts.ProcessIdToSessionId(os.getpid()) != win32ts.WTSGetActiveConsoleSessionId()):
+                return "tray_unavailable"
+        except pywintypes.error:
+            return "tray_unavailable"
+        if valid_until is not None:
+            timeout = min(timeout, valid_until - time.monotonic())
+            if timeout <= 0:
+                return "unconfirmed"
+        if self._session_locked.is_set():
+            return "applied"
+        if not win_session.user32.LockWorkStation():
+            return "windows_rejected"
+        return "applied" if self._session_locked.wait(timeout) else "unconfirmed"
+
+    def _on_tray(self, hwnd, msg, wparam, lparam):
+        if lparam in (win32con.WM_RBUTTONUP, win32con.WM_LBUTTONUP):
+            menu = win32gui.CreatePopupMenu()
+            win32gui.AppendMenu(menu, win32con.MF_STRING, MENU_PORTAL, "Mở Cổng học tập của em")
+            x, y = win32gui.GetCursorPos()
+            win32gui.SetForegroundWindow(hwnd)
+            win32gui.TrackPopupMenu(menu, win32con.TPM_LEFTALIGN, x, y, 0, hwnd, None)
+            win32gui.PostMessage(hwnd, win32con.WM_NULL, 0, 0)
+        return 0
+
+    def _on_command(self, hwnd, msg, wparam, lparam):
+        if win32api.LOWORD(wparam) == MENU_PORTAL:
+            webbrowser.open(settings.SERVER_URL + "/child")
+        return 0
+
+    def set_status(self, status: dict):
+        """Cập nhật tooltip và báo một lần khi bắt đầu thời gian lưu bài."""
+        previous = self.status
+        self.status = dict(status)
+        if not self.hwnd:
+            return
+        text = tooltip_text(status)
+        try:
+            if text != tooltip_text(previous):
+                win32gui.Shell_NotifyIcon(win32gui.NIM_MODIFY,
+                                          (self.hwnd, 0, win32gui.NIF_TIP, WM_TRAY, self._icon, text))
+            grace_left = status.get("quota_grace_left")
+            if (grace_left and not status.get("schedule_lock")
+                    and (previous.get("schedule_lock") or not previous.get("quota_grace_left"))):
+                win32gui.Shell_NotifyIcon(win32gui.NIM_MODIFY, (
+                    self.hwnd, 0, win32gui.NIF_INFO, 0, 0, "",
+                    f"Em còn {grace_left} giây để lưu bài.", 0, "Đã hết thời gian sử dụng", win32gui.NIIF_WARNING,
+                ))
+        except pywintypes.error:
+            pass
+
+
+def pipe_loop(app: TrayApp):
+    """Đồng bộ trạng thái phiên và phản hồi lệnh khóa cho Agent Service."""
+    import win32pipe
+
+    lock_result = None
+    while True:
+        request = json.dumps({"state": app.session_state(), "lock_result": lock_result}).encode("utf-8")
+        try:
+            raw = win32pipe.CallNamedPipe(settings.PIPE_NAME, request, 65536, 2000)
+            reply = json.loads(raw.decode("utf-8"))
+            lock_result = None
+            if reply.get("status"):
+                app.set_status(reply["status"])
+            if command := reply.get("lock"):
+                status = app.lock_session(command["user"], valid_until=command["deadline"])
+                lock_result = {"id": command["id"], "status": status}
+                continue
+        except (pywintypes.error, ValueError):
+            pass  # Service chưa chạy hoặc đang khởi động lại
+        time.sleep(1)
+
+
+def main():
+    app = TrayApp().start_in_thread()
+    pipe_loop(app)
+
+
+if __name__ == "__main__":
+    main()
