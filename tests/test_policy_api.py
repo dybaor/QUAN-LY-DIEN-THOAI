@@ -73,6 +73,8 @@ def test_only_interactive_tray_can_request_windows_lock():
             code = line.split("#")[0]
             if py_file.name == "tray_ui.py" and code.strip() == "if not win_session.user32.LockWorkStation():":
                 continue
+            if py_file.name == "tray_ui.py" and code.strip() == "win32gui.ShowWindow(self._warning_window, win32con.SW_SHOWNOACTIVATE)":
+                continue
             if py_file.name == "tray_ui.py" and "SetForegroundWindow" in code:
                 continue  # chỉ để menu khay đóng đúng cách, không động tới cửa sổ khác
             for word in forbidden:

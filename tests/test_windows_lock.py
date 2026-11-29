@@ -147,12 +147,35 @@ def test_tray_shows_grace_warning_once(monkeypatch):
     tray.hwnd = 1
     notify = Mock()
     monkeypatch.setattr(tray_ui.win32gui, "Shell_NotifyIcon", notify)
+    monkeypatch.setattr(tray_ui.win32gui, "PostMessage", Mock())
     tray.set_status({"state": "grace", "quota_grace_left": 60})
     tray.set_status({"state": "grace", "quota_grace_left": 59})
     notifications = [call.args[1] for call in notify.call_args_list if call.args[1][2] == tray_ui.win32gui.NIF_INFO]
     assert len(notifications) == 1
     assert isinstance(notifications[0][5], str)
     assert "60 giây" in notifications[0][6]
+
+
+def test_tray_countdown_stays_visible_and_clears_when_grace_ends(monkeypatch):
+    import tray_ui
+
+    tray = TrayApp()
+    create, show, update, destroy = Mock(return_value=5), Mock(), Mock(), Mock()
+    for name, stub in (("CreateWindowEx", create), ("ShowWindow", show), ("SetWindowText", update),
+                       ("DestroyWindow", destroy)):
+        monkeypatch.setattr(tray_ui.win32gui, name, stub)
+    monkeypatch.setattr(tray_ui.win32api, "MonitorFromPoint", Mock(return_value=1))
+    monkeypatch.setattr(tray_ui.win32api, "GetMonitorInfo", Mock(return_value={"Work": (0, 0, 1280, 760)}))
+    tray.status = {"quota_grace_left": 60}
+    tray._on_warning_status(1, 0, 0, 0)
+    assert "60 giây" in create.call_args.args[2]
+    show.assert_called_once_with(5, tray_ui.win32con.SW_SHOWNOACTIVATE)
+    tray.status = {"quota_grace_left": 59}
+    tray._on_warning_status(1, 0, 0, 0)
+    assert "59 giây" in update.call_args.args[1]
+    tray.status = {"quota_lock": True}
+    tray._on_warning_status(1, 0, 0, 0)
+    destroy.assert_called_once_with(5)
 
 
 def test_agent_relocks_during_scheduled_break_and_stops_after_it(monkeypatch):

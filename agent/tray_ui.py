@@ -31,6 +31,7 @@ import settings
 import win_session
 
 WM_TRAY = win32con.WM_USER + 20
+WM_STATUS_CHANGED = win32con.WM_APP + 1
 WM_WTSSESSION_CHANGE = 0x02B1
 WTS_SESSION_LOCK = 0x7
 WTS_SESSION_UNLOCK = 0x8
@@ -65,6 +66,7 @@ class TrayApp:
         self._session_locked = threading.Event()
         self._session_lock_known = False
         self._session_notifications = False
+        self._warning_window = None
 
     def start_in_thread(self):
         threading.Thread(target=self.run, name="OGKTray", daemon=True).start()
@@ -79,6 +81,7 @@ class TrayApp:
         wc.hInstance = win32api.GetModuleHandle(None)
         wc.lpszClassName = f"OGKTrayWindow{os.getpid()}"
         wc.lpfnWndProc = {WM_TRAY: self._on_tray, win32con.WM_COMMAND: self._on_command,
+                          WM_STATUS_CHANGED: self._on_warning_status,
                           WM_WTSSESSION_CHANGE: self._on_session_change,
                           win32con.WM_DESTROY: self._on_destroy}
         atom = win32gui.RegisterClass(wc)
@@ -105,9 +108,39 @@ class TrayApp:
         if event == WTS_SESSION_LOCK:
             self._session_locked.set()
             self._session_lock_known = True
+            self._on_warning_status(hwnd, msg, 0, 0)
         elif event == WTS_SESSION_UNLOCK:
             self._session_locked.clear()
             self._session_lock_known = True
+        return 0
+
+    def _on_warning_status(self, hwnd, msg, wparam, lparam):
+        status = self.status
+        seconds = status.get("quota_grace_left")
+        if not seconds or status.get("schedule_lock") or self._session_locked.is_set():
+            if self._warning_window:
+                win32gui.DestroyWindow(self._warning_window)
+                self._warning_window = None
+            return 0
+
+        text = f"OGK · Hết giờ sử dụng. Em còn {seconds} giây để lưu bài."
+        if self._warning_window:
+            win32gui.SetWindowText(self._warning_window, text)
+            return 0
+
+        try:
+            monitor = win32api.MonitorFromPoint((0, 0))
+            left, top, right, bottom = win32api.GetMonitorInfo(monitor)["Work"]
+            width, height, margin = 420, 52, 16
+            self._warning_window = win32gui.CreateWindowEx(
+                win32con.WS_EX_TOPMOST | win32con.WS_EX_TOOLWINDOW | win32con.WS_EX_NOACTIVATE,
+                "Static", text, win32con.WS_POPUP | win32con.WS_BORDER | win32con.SS_CENTER | win32con.SS_CENTERIMAGE,
+                max(left, right - width - margin), max(top, bottom - height - margin), width, height,
+                hwnd, 0, win32api.GetModuleHandle(None), None,
+            )
+            win32gui.ShowWindow(self._warning_window, win32con.SW_SHOWNOACTIVATE)
+        except pywintypes.error:
+            pass  # Cảnh báo ở tooltip và thông báo Windows vẫn có thể hoạt động.
         return 0
 
     def session_state(self) -> dict:
@@ -159,6 +192,8 @@ class TrayApp:
         self.status = dict(status)
         if not self.hwnd:
             return
+        if status.get("quota_grace_left") or previous.get("quota_grace_left"):
+            win32gui.PostMessage(self.hwnd, WM_STATUS_CHANGED, 0, 0)
         text = tooltip_text(status)
         try:
             if text != tooltip_text(previous):
@@ -180,20 +215,24 @@ def pipe_loop(app: TrayApp):
     import win32pipe
 
     lock_result = None
+    last_status = time.monotonic()
     while True:
         request = json.dumps({"state": app.session_state(), "lock_result": lock_result}).encode("utf-8")
         try:
             raw = win32pipe.CallNamedPipe(settings.PIPE_NAME, request, 65536, 2000)
             reply = json.loads(raw.decode("utf-8"))
             lock_result = None
-            if reply.get("status"):
+            if "status" in reply:
                 app.set_status(reply["status"])
+                last_status = time.monotonic()
             if command := reply.get("lock"):
                 status = app.lock_session(command["user"], valid_until=command["deadline"])
                 lock_result = {"id": command["id"], "status": status}
                 continue
         except (pywintypes.error, ValueError):
             pass  # Service chưa chạy hoặc đang khởi động lại
+        if app.status and time.monotonic() - last_status >= 4:
+            app.set_status({})
         time.sleep(1)
 
 
