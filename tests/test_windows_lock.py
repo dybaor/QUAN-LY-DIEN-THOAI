@@ -9,6 +9,22 @@ from tray_ui import TrayApp, WTS_SESSION_LOCK
 from ui_bridge import LocalBridge, PipeBridge
 
 
+def test_packaged_service_entry_configures_pywin32_dispatcher(monkeypatch):
+    import main_service
+    import servicemanager
+
+    initialize = Mock()
+    prepare = Mock()
+    dispatch = Mock()
+    monkeypatch.setattr(servicemanager, "Initialize", initialize)
+    monkeypatch.setattr(servicemanager, "PrepareToHostSingle", prepare)
+    monkeypatch.setattr(servicemanager, "StartServiceCtrlDispatcher", dispatch)
+    main_service.main(["agent_service.exe"])
+    initialize.assert_called_once_with()
+    prepare.assert_called_once_with(main_service.OGKChildAgentService)
+    dispatch.assert_called_once_with()
+
+
 def test_lock_now_waits_for_agent_confirmation(parent, agent):
     _, header, device = agent
     payload = {"child_id": parent.child_id, "action": "lock_now", "device_id": device["device_id"]}

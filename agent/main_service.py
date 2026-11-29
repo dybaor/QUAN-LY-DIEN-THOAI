@@ -207,7 +207,7 @@ def main(argv):
     elif not command:
         import servicemanager
         servicemanager.Initialize()
-        servicemanager.PrepareToHostSingleService(OGKChildAgentService)
+        servicemanager.PrepareToHostSingle(OGKChildAgentService)
         servicemanager.StartServiceCtrlDispatcher()
     else:
         win32serviceutil.HandleCommandLine(OGKChildAgentService)
