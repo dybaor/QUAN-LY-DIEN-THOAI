@@ -13,6 +13,8 @@ Thư mục cần dùng chứa `ogk_server.exe`, `agent_service.exe`, `ogk_tray.e
 
 Nhấp đúp `Start_App.bat` **trong bộ đã giải nén**. Dashboard mặc định mở tại `http://127.0.0.1:8000/` và Cổng học tập tại `http://127.0.0.1:8000/child`. Để thử ghép Agent, điều khiển Windows hoặc mở dashboard bằng điện thoại, tiếp tục phần HTTPS bên dưới.
 
+Nếu launcher báo địa chỉ đang được web cũ sử dụng, đóng cửa sổ Server cũ rồi chạy lại `Start_App.bat` trong bộ vừa giải nén.
+
 ## 2. Bật Server HTTPS cho điện thoại
 
 ### Lấy địa chỉ IP của máy chủ

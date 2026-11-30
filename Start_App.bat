@@ -40,6 +40,11 @@ if defined OGK_SSL_CERTFILE set "SCHEME=https"
 set "URL=%SCHEME%://%OPEN_HOST%:%OGK_PORT%"
 set "PACKAGED=0"
 if exist "%~dp0ogk_server.exe" set "PACKAGED=1"
+if "%PACKAGED%"=="1" (
+    echo Dang dung bo cai OGK tai "%~dp0"
+) else (
+    echo Dang dung ma nguon OGK tai "%~dp0"
+)
 
 if "%PACKAGED%"=="0" (
     call :prepare_python
@@ -47,6 +52,7 @@ if "%PACKAGED%"=="0" (
 )
 
 call :check_server
+if errorlevel 2 goto incompatible_server
 if errorlevel 1 goto start_server
 if "%RESET%"=="1" (
     echo [LOI] May chu dang chay. Chay "Start_App.bat --stop" truoc khi reset du lieu.
@@ -65,6 +71,7 @@ echo Dang khoi dong may chu OGK...
 if "%PACKAGED%"=="1" start "OGK Server" /D "%~dp0" "%~dp0ogk_server.exe"
 if "%PACKAGED%"=="0" start "OGK Server" /D "%~dp0" "%PYTHON%" "%~dp0server\run_server.py"
 call :wait_for_server
+if errorlevel 2 goto incompatible_server
 if errorlevel 1 goto server_failed
 
 :server_ready
@@ -108,12 +115,17 @@ if "%WITH_DNS%"=="1" (
 exit /b 0
 
 :check_server
-curl -fs --max-time 1 "%URL%/health" 2>nul | find "OGK-Server" >nul
-exit /b %errorlevel%
+curl -fs --max-time 2 "%URL%/" 2>nul | find "lockWindowsButton" >nul
+if not errorlevel 1 exit /b 0
+curl -s --max-time 2 -o nul "%URL%/" 2>nul
+if not errorlevel 1 exit /b 2
+exit /b 1
 
 :wait_for_server
 for /L %%I in (1,1,45) do (
-    call :check_server && exit /b 0
+    call :check_server
+    if errorlevel 2 exit /b 2
+    if not errorlevel 1 exit /b 0
     ping -n 2 127.0.0.1 >nul
 )
 exit /b 1
@@ -175,3 +187,9 @@ exit /b 1
 echo [LOI] May chu khong khoi dong duoc. Xem thong bao trong cua so "OGK Server".
 pause
 exit /b 1
+
+:incompatible_server
+echo [LOI] %URL% dang duoc phuc vu boi web cu hoac ung dung khac.
+echo Dong cua so may chu cu, sau do chay lai Start_App.bat trong thu muc mong muon.
+pause
+exit /b 2

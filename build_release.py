@@ -318,6 +318,8 @@ def create_distribution_package():
     if src_templates.exists():
         dst_templates = PACKAGE_DIR / "templates"
         shutil.copytree(src_templates, dst_templates, dirs_exist_ok=True)
+        if not (src_templates / "index.html").exists():
+            (dst_templates / "index.html").unlink(missing_ok=True)
         log(f"Sao chép thư mục templates -> {PACKAGE_DIR.name}/templates/")
 
     src_static = BASE_DIR / "server" / "static"
