@@ -49,84 +49,24 @@ if %errorlevel% neq 0 (
 pause
 """
 
-HUONG_DAN_CAI_DAT_TXT = """================================================================================
-HƯỚNG DẪN TRIỂN KHAI VÀ SỬ DỤNG GÓI PHÁT HÀNH (DIST_PACKAGE)
-Dự án: "Người Bạn Đồng Hành" (OGK Child Device & Network Protection System)
-Thời gian triển khai: Dưới 5 phút | Không yêu cầu cài đặt Python
-================================================================================
+HUONG_DAN_CAI_DAT_TXT = """OGK - Huong dan cai dat nhanh cho Windows
 
-I. CẤU TRÚC GÓI PHÁT HÀNH (dist_package)
---------------------------------------------------------------------------------
-├── Start_App.bat          : Launcher duy nhất (máy chủ, --with-agent, --with-dns, --reset, --stop)
-├── ogk_server.exe         : Máy chủ OGK + Dashboard phụ huynh + Cổng học tập của trẻ
-├── agent_service.exe      : Agent (Windows Service, lệnh enroll / debug / uninstall)
-├── ogk_tray.exe           : Biểu tượng khay hệ thống bắt buộc trong phiên của trẻ
-├── dns_proxy.exe          : Máy chủ DNS Proxy lọc 6 nhóm nội dung, SafeSearch, chặn DoH
-├── blocklist.json         : Danh mục tên miền theo 6 nhóm nội dung
-├── install_service.bat    : Ghép đôi + cài Windows Service + đăng ký khay hệ thống
-├── uninstall_service.bat  : Gỡ cài đặt (bắt buộc tài khoản phụ huynh)
-└── HUONG_DAN_CAI_DAT.txt  : Tài liệu hướng dẫn sử dụng nhanh này
+Mo README_DEPLOY.md trong cung thu muc va lam theo cac buoc tu muc 1 den muc 5.
+May tre can Windows 10/11 x64 va quyen quan tri de cai Agent.
+Phu huynh dung trinh duyet tren dien thoai cung mang LAN.
 
-II. YÊU CẦU HỆ THỐNG
---------------------------------------------------------------------------------
-- Hệ điều hành: Windows 10 hoặc Windows 11 (64-bit / x64).
-- Quyền thực thi: Quyền Quản trị viên (Administrator) để tạo Windows Service và mở cổng mạng 53.
-- KHÔNG CẦN CÀI ĐẶT PYTHON hay bất kỳ phần mềm phụ trợ nào khác.
+Thu tu cai dat
+1. Bat Server HTTPS va mo duoc dashboard tren dien thoai.
+2. Chuan bi tai khoan Windows tieu chuan cua tre va tao ma ghep doi tren dashboard.
+3. Chay install_service.bat bang quyen quan tri. Nhap URL HTTPS, van tay SHA-256,
+   ten tai khoan Windows cua tre va ma ghep doi 8 ky tu.
+4. Dang nhap bang tai khoan tre. Kiem tra bieu tuong OGK o khay va Agent online.
 
-III. CÁC BƯỚC CÀI ĐẶT NHANH (DƯỚI 5 PHÚT)
---------------------------------------------------------------------------------
-1. CÀI ĐẶT VÀ KHỞI ĐỘNG AGENT GIÁM SÁT MÁY CON (AGENT SERVICE)
-   Bước 1: Copy toàn bộ thư mục `dist_package` sang máy tính con cần giám sát
-           (Ví dụ đặt tại: `C:\\OGKAgent\\`).
-   Bước 2: Click chuột phải vào file `install_service.bat`.
-   Bước 3: Chọn "Run as administrator" (Chạy với quyền Quản trị viên).
-   Bước 4: Script sẽ tự động:
-           + Hỏi địa chỉ HTTPS, vân tay SHA-256 chứng chỉ, tài khoản Windows chuẩn của trẻ và mã ghép đôi.
-           + Tạo thư mục cơ sở dữ liệu đệm tại `%ProgramData%\\OGKAgent` và chép Agent vào Program Files.
-           + Phân quyền bảo mật cao cho LocalSystem và Administrators.
-           + Đăng ký Windows Service với tên `OGKChildAgent` chạy tự động khi bật máy.
-           + Cấu hình cơ chế TỰ ĐỘNG KHỞI PHỤC SAU 5 GIÂY NẾU CRASH (Tiêu chuẩn M5).
-           + Khởi chạy dịch vụ ngay lập tức.
-   Bước 5: Đăng nhập tài khoản Windows của trẻ để mở khay OGK và kiểm tra Agent online trên dashboard.
+Xem thu giao dien tren cung may bang Start_App.bat. Dia chi mac dinh la
+http://127.0.0.1:8000/. Dung luong HTTPS de cai Agent va ket noi dien thoai.
 
-2. KHỞI CHẠY DNS PROXY CHẶN TRANG WEB ĐỘC HẠI & CƯỠNG CHẾ SAFESEARCH
-   Bước 1: Mở Command Prompt bằng "Run as administrator" trong thư mục gói.
-   Bước 2: Chạy `Start_App.bat --with-dns --server-only` (hoặc bỏ --server-only nếu máy chủ chạy trên máy này).
-   Bước 3: Cửa sổ "OGK DNS Proxy" hiện thông báo đang lắng nghe tại UDP 127.0.0.1:53.
-   Bước 4: Đổi DNS của Card mạng (Network Adapter) trên máy tính con:
-           + Mở Control Panel -> Network and Sharing Center -> Change adapter settings.
-           + Click chuột phải vào Wi-Fi hoặc Ethernet -> Properties.
-           + Chọn "Internet Protocol Version 4 (TCP/IPv4)" -> Properties.
-           + Chọn "Use the following DNS server addresses":
-             Preferred DNS server: 127.0.0.1
-             (Không đặt DNS thay thế, nếu không trình duyệt có thể vượt bộ lọc)
-           + Nhấn OK để lưu.
-   -> Mọi truy vấn tên miền cấm (Porn, Gambling, Violence, DoH Canary) sẽ bị Sinkhole về 0.0.0.0.
-
-IV. CÁCH KIỂM TRA TRẠNG THÁI HOẠT ĐỘNG
---------------------------------------------------------------------------------
-1. Kiểm tra qua Task Manager:
-   - Mở Task Manager (Ctrl + Shift + Esc) -> Tab "Services" (Dịch vụ).
-   - Tìm dịch vụ `OGKChildAgent` -> Trạng thái hiển thị là "Running".
-2. Kiểm tra qua Services Manager:
-   - Nhấn phím Windows + R -> Nhập `services.msc` -> Enter.
-   - Tìm "OGK Child Monitoring Agent" -> Xem Recovery tab: "Restart the Service" sau 1 minute / 5 seconds.
-3. Kiểm tra bằng Command Prompt / PowerShell (Run as Administrator):
-   - Nhập lệnh: `sc query OGKChildAgent`
-   - Nhập lệnh: `sc qfailure OGKChildAgent`
-4. Kiểm tra Cơ sở dữ liệu Cache SQLite cục bộ:
-   - File cache được lưu tại: `%ProgramData%\\OGKAgent\\agent_cache.db`
-   - Đảm bảo hoạt động độc lập ngay cả khi mất kết nối mạng (Offline Resilience).
-
-V. GỠ BỎ DỊCH VỤ (UNINSTALL)
---------------------------------------------------------------------------------
-- Click chuột phải vào file `uninstall_service.bat` -> Chọn "Run as administrator".
-  Nhập tên đăng nhập và mật khẩu phụ huynh. Máy chủ ghi audit log, sau đó dịch vụ
-  `OGKChildAgent`, biểu tượng khay và bộ nhớ đệm được gỡ khỏi máy.
-
-================================================================================
-Chúc bạn triển khai thành công Hệ thống Quản lý "Người Bạn Đồng Hành" (OGK)!
-================================================================================
+Neu thu DNS, khoi phuc DNS cu truoc khi dong dns_proxy.exe.
+Huong dan dung va go Agent co trong README_DEPLOY.md.
 """
 
 
@@ -438,13 +378,19 @@ def create_distribution_package():
     src_readme_deploy = BASE_DIR / "README_DEPLOY.md"
     if src_readme_deploy.exists():
         shutil.copy2(src_readme_deploy, PACKAGE_DIR / "README_DEPLOY.md")
+    (PACKAGE_DIR / "README.md").write_text(
+        "# Bắt đầu với OGK trên Windows\n\n"
+        "Mở [hướng dẫn cài đặt từ đầu](README_DEPLOY.md) trước khi cài Agent. "
+        "Phụ huynh dùng trình duyệt. Máy trẻ chạy Windows Agent.\n",
+        encoding="utf-8",
+    )
 
     # Chỉ đưa tệp phát hành vào ZIP. Thư mục dist_package có thể chứa dữ liệu từ lần chạy trước.
     import hashlib
     filenames = (
         "ogk_server.exe", "agent_service.exe", "ogk_tray.exe", "dns_proxy.exe", "blocklist.json",
         "Start_App.bat", "install_service.bat", "install_service.ps1", "uninstall_service.bat",
-        "HUONG_DAN_CAI_DAT.txt", "HUONG_DAN_CHAY_DONG_GOI.md", "README_DEPLOY.md",
+        "HUONG_DAN_CAI_DAT.txt", "HUONG_DAN_CHAY_DONG_GOI.md", "README.md", "README_DEPLOY.md",
     )
     files = [PACKAGE_DIR / name for name in filenames]
     for folder in ("templates", "static"):

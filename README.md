@@ -2,6 +2,10 @@
 
 Hệ thống quản lý thời gian sử dụng thiết bị, bảo vệ không gian mạng và đồng hành cùng trẻ em minh bạch, tôn trọng quyền riêng tư (theo Nghị định 13/2023/NĐ-CP).
 
+**Mới tải OGK?** Xem [hướng dẫn cài đặt từ đầu](README_DEPLOY.md). Trên GitHub, chọn nhánh **Phú-2911 → Code → Download ZIP**, giải nén rồi mở **`dist_package`**. Phụ huynh chỉ cần trình duyệt trên điện thoại. Bản cài máy trẻ dùng Windows 10/11 x64 và không cần Python.
+
+Để xem thử giao diện trên cùng máy, nhấp đúp **`Start_App.bat` trong `dist_package`**. Để ghép Agent, khóa phiên Windows hoặc dùng điện thoại qua LAN, làm theo phần **Bật Server HTTPS** trong hướng dẫn cài đặt.
+
 ---
 
 ## 1. KIẾN TRÚC TỔNG THỂ HỆ THỐNG
@@ -49,7 +53,7 @@ Hệ thống hoạt động theo mô hình Client - Server kết hợp Web App t
 │   ├── enforcer.py     # Hạn mức, lịch 7x48, cảnh báo 10/5/1 phút và ân hạn 60 giây
 │   ├── tracker.py      # Đếm giờ monotonic, loại trừ màn hình khóa / nhàn rỗi, đối chiếu giờ máy chủ
 │   ├── blocker.py      # Chặn ứng dụng theo SHA-256, hiển thị lý do cho trẻ
-│   ├── ui_bridge.py    # Named pipe Service ↔ khay hệ thống (chỉ chuyển trạng thái, chống chế độ ẩn)
+│   ├── ui_bridge.py    # Named pipe Service ↔ khay, trạng thái phiên và lệnh khóa Windows
 │   ├── ws_client.py    # Heartbeat 60s, chính sách có chữ ký HMAC, gửi bù sự kiện (idempotency)
 │   └── local_cache.py  # SQLite WAL, token mã hóa AES-GCM (khóa bảo vệ bằng DPAPI)
 ├── dns_proxy/          # DNS Proxy: 6 nhóm nội dung, SafeSearch, chặn DoH
@@ -60,10 +64,10 @@ Hệ thống hoạt động theo mô hình Client - Server kết hợp Web App t
 
 ---
 
-## 3. KHỞI CHẠY NHANH
+## 3. CHẠY TỪ MÃ NGUỒN
 
 ### Windows
-Nhấp đúp **`Start_App.bat`** ở thư mục gốc. Lần đầu launcher tự tạo `.venv` và cài thư viện (cần Python 3.11+), bật máy chủ trong cửa sổ **OGK Server**, rồi mở Dashboard phụ huynh (`http://127.0.0.1:8000`) và Cổng học tập (`http://127.0.0.1:8000/child`). Trong gói đã build (`dist_package/`), cùng file này chạy `ogk_server.exe` thay cho Python.
+Để phát triển với Python 3.11+, nhấp đúp **`Start_App.bat`** ở thư mục gốc. Lần đầu launcher tạo `.venv` và cài thư viện, rồi mở dashboard (`http://127.0.0.1:8000/`) và Cổng học tập (`http://127.0.0.1:8000/child`).
 
 | Lệnh | Tác dụng |
 | --- | --- |
@@ -71,7 +75,7 @@ Nhấp đúp **`Start_App.bat`** ở thư mục gốc. Lần đầu launcher t�
 | `Start_App.bat --with-agent` | Bật thêm Agent chế độ debug (máy đã ghép đôi) |
 | `Start_App.bat --with-dns` | Bật thêm DNS Proxy (chạy bằng *Run as administrator*) |
 | `Start_App.bat --reset` | Xóa dữ liệu, đưa hệ thống về trạng thái chưa có tài khoản |
-| `Start_App.bat --stop` | Dừng máy chủ, Agent debug và DNS Proxy |
+| `Start_App.bat --stop` | Dừng các tiến trình demo. Dịch vụ Agent đã cài nên dừng bằng `Stop-Service OGKChildAgent`. |
 
 ### macOS
 Chạy `./Start_App.command` (hỗ trợ `--server-only`, `--reset`). Nhấn `Ctrl+C` để dừng. Agent và DNS Proxy chỉ chạy trên Windows.
@@ -81,9 +85,7 @@ Chạy `./Start_App.command` (hỗ trợ `--server-only`, `--reset`). Nhấn `Ct
 
 1. **Dashboard** → tạo tài khoản phụ huynh (mật khẩu ≥ 10 ký tự) và hồ sơ trẻ đầu tiên (tên, tuổi, mã PIN mở khóa 4–6 số).
 2. **Thiết bị của trẻ** → *Tạo mã ghép đôi* (8 ký tự, hạn 10 phút).
-3. Trên máy của trẻ:
-   - **Cổng học tập**: nhập mã trên màn hình chờ. Khi demo trên một máy, bấm *Mở Cổng học tập trên máy này*.
-   - **Agent**: chạy `agent\install_service.bat` bằng quyền Administrator và nhập mã (hoặc `python agent/main_service.py enroll <MÃ>` rồi `Start_App.bat --with-agent`).
+3. Khi phát triển Agent, xem [lệnh và cấu hình Agent](agent/README.md). Nếu cũng mở Cổng học tập trên thiết bị khác, tạo mã riêng cho phiên Cổng học tập. Khi demo cùng trình duyệt, có thể bấm **Mở Cổng học tập trên máy này** trên dashboard.
 
 ---
 
@@ -103,6 +105,7 @@ Chạy `./Start_App.command` (hỗ trợ `--server-only`, `--reset`). Nhấn `Ct
 ## 5. CHẠY KIỂM THỬ TỰ ĐỘNG
 
 ```powershell
+python -m pip install -r server/requirements.txt -r agent/requirements.txt pytest httpx dnslib
 python -m pytest tests -q
 node --test tests/ui_behavior.test.cjs
 ```

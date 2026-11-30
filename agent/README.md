@@ -1,5 +1,7 @@
 # OGK AGENT — WINDOWS SERVICE + BIỂU TƯỢNG KHAY HỆ THỐNG
 
+Để cài lần đầu trên máy trẻ, dùng bộ đóng gói và làm theo [hướng dẫn cài đặt](../README_DEPLOY.md). Phần dưới dùng khi phát triển Agent từ mã nguồn.
+
 Agent gồm hai tiến trình:
 
 - **`main_service.py`**: Windows Service `OGKChildAgent` (LocalSystem, tự khởi động lại sau 5 giây). Service đếm giờ, chặn ứng dụng, thực thi hạn mức và lịch, đồng bộ với máy chủ.
@@ -15,7 +17,7 @@ Nút **Khóa ngay phiên Windows** yêu cầu tiến trình khay trong phiên đ
 | KT-3 | Heartbeat 60 giây gửi `quota_used`, nhận `server_time` | `ws_client.py` |
 | KT-4 | WebSocket `/ws/agent` (Bearer token): khóa ngay, mở khóa, +giờ, xóa cache | `ws_client.py`, `main_service.py` |
 | KT-5 | Cache SQLite WAL, hàng đợi sự kiện có `idempotency_key`, chạy được khi mất mạng | `local_cache.py` |
-| F1-2/F1-4 | Lịch 7×48 khung 30 phút (máy chủ thực thi bằng overlay web), cảnh báo 10/5/1 phút và ân hạn 60 giây: Agent ghi `quota_warning` / `locked` | `enforcer.py` |
+| F1-2/F1-4 | Lịch 7×48 khung 30 phút, cảnh báo 10/5/1 phút và ân hạn quota 60 giây. Khay thực thi khóa Windows trong phiên trẻ được cấu hình. | `enforcer.py`, `tray_ui.py` |
 | F1-3/F1-5 | Không đếm khi màn hình khóa hoặc nhàn rỗi > 5 phút; phát hiện chỉnh đồng hồ bằng monotonic và giờ máy chủ | `tracker.py` |
 | F2-1/F2-2 | Chặn ứng dụng theo SHA-256 (chỉ băm file đúng kích thước nên dừng < 1 giây), ghi `blocked_app`; máy chủ báo lý do cho trẻ trong Cổng học tập | `blocker.py` |
 | F4-2 | Chỉ nạp chính sách có chữ ký HMAC-SHA256 hợp lệ, từ chối bản cũ hơn | `ws_client.py` |
@@ -46,7 +48,7 @@ python agent/main_service.py debug              # chạy trực tiếp kèm bi�
 python agent/main_service.py status
 ```
 
-Cài làm Windows Service (Run as Administrator):
+Cài từ mã nguồn làm Windows Service trong terminal Administrator sau khi đã cấu hình thông tin Server:
 
 ```powershell
 .\agent\install_service.bat     # nhập mã ghép đôi, cài service và biểu tượng khay

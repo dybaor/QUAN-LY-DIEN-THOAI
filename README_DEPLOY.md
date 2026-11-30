@@ -1,196 +1,174 @@
-# HƯỚNG DẪN TRIỂN KHAI & KỊCH BẢN DEMO THỰC THI 100% GIAO DIỆN TRỰC QUAN (ZERO-CLI)
-## HỆ THỐNG "NGƯỜI BẠN ĐỒNG HÀNH" (OGK SYSTEM - PARENTAL CONTROL)
-> **Nền tảng mục tiêu:** Windows 10/11 x64 (Clean Machine) — **TUYỆT ĐỐI KHÔNG CẦN CÀI PYTHON**.
+# Cài đặt và sử dụng OGK trên Windows
 
----
+**Bắt đầu ở đây nếu bạn mới tải dự án.** Phụ huynh dùng trình duyệt trên điện thoại. Máy Windows của trẻ chạy Agent và biểu tượng khay. Server có thể chạy trên chính máy Windows đó hoặc trên một máy riêng cùng mạng LAN.
 
-## I. TỔNG QUAN BỘ CÀI ĐẶT TRỌN GÓI (`dist_package/`)
+## 1. Tải đúng gói và giải nén
 
-Thư mục `dist_package/` (hoặc file nén `dist/OGK_Deploy_Package_x64.zip`) đã tích hợp sẵn tất cả runtime nhị phân độc lập, cơ sở dữ liệu SQLite, và toàn bộ giao diện Web Dashboard:
+- **Từ GitHub:** mở [nhánh Phú-2911](https://github.com/dybaor/QUAN-LY-DIEN-THOAI/tree/Ph%C3%BA-2911), chọn **Code → Download ZIP**, giải nén rồi mở thư mục con `dist_package`.
+- **Nếu bạn đã nhận `OGK_Deploy_Package_x64.zip`:** giải nén và mở thư mục chứa trực tiếp `ogk_server.exe`. File ZIP này do `build_release.py` tạo trong `dist` khi đóng gói từ mã nguồn.
 
-```text
-dist_package/
-├── Start_App.bat              # Launcher duy nhất: --server-only, --with-agent, --with-dns, --reset, --stop
-│
-├── ogk_server.exe             # Máy chủ OGK + Dashboard phụ huynh + Cổng học tập của trẻ
-├── agent_service.exe          # Agent (Windows Service; lệnh enroll / debug / uninstall)
-├── ogk_tray.exe               # Biểu tượng khay hệ thống bắt buộc trong phiên của trẻ
-├── dns_proxy.exe              # DNS Proxy UDP 53: 6 nhóm nội dung, SafeSearch, chặn DoH
-│
-├── templates/                 # Giao diện Web Dashboard HTML5/Tailwind/Chart.js
-│   └── dashboard.html         # Trang quản trị phụ huynh 100% trực quan
-│
-├── blocklist.json             # Danh mục hơn 200 tên miền web đen & DoH Canary
-├── install_service.bat        # Ghép đôi + Windows Service LocalSystem (tự khởi động lại 5s) + khay hệ thống
-├── uninstall_service.bat      # Gỡ cài đặt (bắt buộc tài khoản phụ huynh, có audit log)
-├── SHA256SUMS.txt             # Bảng mã băm xác thực tính toàn vẹn phần mềm
-└── HUONG_DAN_CAI_DAT.txt      # Tóm tắt các bước chạy nhanh dưới 5 phút
+Thư mục cần dùng chứa `ogk_server.exe`, `agent_service.exe`, `ogk_tray.exe`, `install_service.bat` và `install_service.ps1`. Giữ nguyên các tệp cùng nhau. Gói Windows 10/11 x64 chạy bằng file thực thi có sẵn và không cần cài Python.
+
+### Chỉ muốn xem giao diện trên cùng một máy
+
+Nhấp đúp `Start_App.bat` **trong bộ đã giải nén**. Dashboard mặc định mở tại `http://127.0.0.1:8000/` và Cổng học tập tại `http://127.0.0.1:8000/child`. Để thử ghép Agent, điều khiển Windows hoặc mở dashboard bằng điện thoại, tiếp tục phần HTTPS bên dưới.
+
+## 2. Bật Server HTTPS cho điện thoại
+
+### Lấy địa chỉ IP của máy chủ
+
+Kết nối Windows và điện thoại cùng mạng Wi-Fi. Giao diện web tải một số thư viện qua Internet. Trên **máy chạy Server**, mở thư mục chứa `ogk_server.exe`. Bấm thanh địa chỉ File Explorer, gõ `powershell` rồi Enter. Chạy `ipconfig` và xem **IPv4 Address** của card Wi-Fi hoặc Ethernet đang kết nối.
+
+Trong chính cửa sổ PowerShell đó, chạy khối sau. Khi được hỏi, nhập IPv4 vừa tìm được, ví dụ `192.168.1.20`.
+
+```powershell
+$ogkFolder = (Get-Location).Path
+if (-not (Test-Path -LiteralPath (Join-Path $ogkFolder 'ogk_server.exe') -PathType Leaf)) {
+    throw 'Hãy mở PowerShell từ thư mục chứa ogk_server.exe.'
+}
+$ogkIp = (Read-Host 'IPv4 của máy chạy Server').Trim()
+$parsedIp = $null
+if (-not [Net.IPAddress]::TryParse($ogkIp, [ref]$parsedIp) -or
+    $parsedIp.AddressFamily -ne [Net.Sockets.AddressFamily]::InterNetwork -or
+    [Net.IPAddress]::IsLoopback($parsedIp) -or $parsedIp.Equals([Net.IPAddress]::Any)) {
+    throw 'Nhập IPv4 của card mạng LAN, ví dụ 192.168.1.20.'
+}
+$ogkIp = $parsedIp.ToString()
+$tlsFolder = Join-Path $env:LOCALAPPDATA "OGK-TLS\$ogkIp"
 ```
 
----
+### Chuẩn bị chứng chỉ
 
-## II. HƯỚNG DẪN KHỞI CHẠY TRỰC TIẾP TRÊN MÁY SẠCH (ZERO-CLI)
+Nếu nhóm đã có chứng chỉ HTTPS khớp với IP và tệp khóa riêng, dùng lại chúng. Hai biến môi trường ở phần bật Server cần trỏ tới hai tệp đó. Nếu đang thiết lập lần đầu, dùng OpenSSL trên **máy chủ** để tạo CA nội bộ và chứng chỉ Server. Kiểm tra bằng `openssl version`. Nếu Windows báo không tìm thấy lệnh, cần cài OpenSSL hoặc xin bộ chứng chỉ đã chuẩn bị từ thành viên phụ trách Server.
 
-### Phụ huynh dùng điện thoại và máy trẻ dùng Windows trong LAN
+Chạy khối sau **một lần cho mỗi IP**. Tệp cấu hình OpenSSL được tạo trong thư mục làm việc nên dùng được cả khi máy thiếu `openssl.cnf` mặc định.
 
-1. Trên máy chủ, chuẩn bị chứng chỉ TLS có tên DNS hoặc IP LAN khớp địa chỉ mở dashboard, cùng tệp khóa riêng. Cài CA của phòng lab vào kho tin cậy của thiết bị dùng trình duyệt nếu dùng CA nội bộ.
-2. Từ Command Prompt trong thư mục gói, đặt cấu hình rồi chạy máy chủ. Thay IP và đường dẫn mẫu bằng thông tin của máy chủ.
+```powershell
+New-Item -ItemType Directory -Path $tlsFolder -Force | Out-Null
+Set-Location -LiteralPath $tlsFolder
+if ((Test-Path 'server.pem') -or (Test-Path 'server-key.pem') -or
+    (Test-Path 'ca.pem') -or (Test-Path 'ca-key.pem')) {
+    throw 'Thư mục đã có chứng chỉ hoặc khóa. Dùng lại bộ chứng chỉ nếu đã tạo thành công.'
+}
+@('[req]', 'distinguished_name = dn', '[dn]', 'CN = Common Name') |
+    Set-Content -Encoding ascii ogk-req.cnf
+$env:OPENSSL_CONF = Join-Path $tlsFolder 'ogk-req.cnf'
 
-   ```bat
-   set "OGK_HOST=192.168.1.20"
-   set "OGK_PORT=8000"
-   set "OGK_SSL_CERTFILE=C:\OGK-TLS\server.pem"
-   set "OGK_SSL_KEYFILE=C:\OGK-TLS\server-key.pem"
-   Start_App.bat --server-only
+openssl req -config ogk-req.cnf -x509 -newkey rsa:2048 -nodes -sha256 -days 365 -keyout ca-key.pem -out ca.pem -subj "/CN=OGK LAN CA" -addext "basicConstraints=critical,CA:TRUE" -addext "keyUsage=critical,keyCertSign,cRLSign"
+if ($LASTEXITCODE -ne 0) { throw 'Không tạo được CA.' }
+openssl req -config ogk-req.cnf -new -newkey rsa:2048 -nodes -keyout server-key.pem -out server.csr -subj "/CN=$ogkIp"
+if ($LASTEXITCODE -ne 0) { throw 'Không tạo được yêu cầu chứng chỉ Server.' }
+@("subjectAltName=IP:$ogkIp", 'basicConstraints=critical,CA:FALSE', 'extendedKeyUsage=serverAuth') |
+    Set-Content -Encoding ascii server-ext.cnf
+openssl x509 -req -in server.csr -CA ca.pem -CAkey ca-key.pem -CAcreateserial -out server.pem -days 90 -sha256 -extfile server-ext.cnf
+if ($LASTEXITCODE -ne 0) { throw 'Không ký được chứng chỉ Server.' }
+openssl x509 -in ca.pem -outform DER -out ogk-ca.cer
+if ($LASTEXITCODE -ne 0) { throw 'Không xuất được chứng chỉ CA.' }
+openssl verify -CAfile ca.pem -verify_ip $ogkIp server.pem
+if ($LASTEXITCODE -ne 0) { throw 'Chứng chỉ Server chưa hợp lệ cho IP này.' }
+```
+
+Dòng cuối cần hiện **`server.pem: OK`**. Nếu một lần tạo dang dở để lại tệp, giữ các tệp đó riêng, đặt `$tlsFolder = Join-Path $env:LOCALAPPDATA "OGK-TLS\$ogkIp-moi"` rồi chạy lại khối tạo chứng chỉ. Chuyển cho điện thoại **tệp công khai `ogk-ca.cer`**. Giữ các tệp khóa `ca-key.pem` và `server-key.pem` trên máy chủ. [OpenSSL req](https://docs.openssl.org/master/man1/openssl-req/) · [OpenSSL x509](https://docs.openssl.org/master/man1/openssl-x509/)
+
+### Lấy vân tay và chạy Server
+
+Chạy trong **cùng cửa sổ PowerShell**. Nếu dùng chứng chỉ đã chuẩn bị sẵn ở nơi khác, sửa hai dòng `OGK_SSL_CERTFILE` và `OGK_SSL_KEYFILE` thành đường dẫn thật trước khi chạy.
+
+```powershell
+$env:OGK_HOST = $ogkIp
+$env:OGK_PORT = '8000'
+$env:OGK_SSL_CERTFILE = Join-Path $tlsFolder 'server.pem'
+$env:OGK_SSL_KEYFILE = Join-Path $tlsFolder 'server-key.pem'
+
+$line = openssl x509 -in $env:OGK_SSL_CERTFILE -noout -fingerprint -sha256
+if ($LASTEXITCODE -ne 0) { throw 'Không đọc được chứng chỉ Server.' }
+$pin = (($line -split '=', 2)[1] -replace ':', '').Trim()
+if ($pin -notmatch '^[0-9A-Fa-f]{64}$') { throw 'Vân tay phải có đúng 64 ký tự.' }
+$pin | Set-Clipboard
+Write-Host "Vân tay đã chép vào clipboard: $pin"
+
+Set-Location -LiteralPath $ogkFolder
+.\ogk_server.exe
+```
+
+Khi thấy địa chỉ HTTPS và dòng Uvicorn báo đã chạy, giữ cửa sổ đó mở. Nếu Windows Firewall chặn điện thoại, cho phép **TCP 8000** từ mạng LAN thử nghiệm. Lần sau, chạy lại khối nhập IPv4 và khối bật Server để dùng lại bộ chứng chỉ đã tạo. Nếu IP của máy chủ thay đổi, URL và chứng chỉ phải khớp với IP mới.
+
+## 3. Mở dashboard trên điện thoại
+
+1. Nếu dùng CA nội bộ, cài `ogk-ca.cer` làm chứng chỉ CA tin cậy trên điện thoại. Trên iPhone, sau khi cài chứng chỉ, vào **Cài đặt → Cài đặt chung → Giới thiệu → Cài đặt tin cậy chứng chỉ**. Trên Android, tìm mục **Cài đặt chứng chỉ** và chọn loại **CA** nếu thiết bị hỗ trợ. [Apple](https://support.apple.com/en-us/102390) · [Google Pixel](https://support.google.com/pixelphone/answer/2844832)
+2. Mở trình duyệt trên điện thoại, vào địa chỉ in trong cửa sổ Server, ví dụ `https://192.168.1.20:8000/`. Địa chỉ `127.0.0.1` trên điện thoại trỏ về điện thoại.
+3. Lần đầu, tạo tài khoản phụ huynh, hồ sơ trẻ và mã PIN của Cổng học tập. Trên dashboard, chọn **Thiết bị của trẻ → Tạo mã ghép đôi** khi đã sẵn sàng cài Agent. Mã gồm 8 ký tự, dùng một lần và hết hạn sau 10 phút.
+
+## 4. Cài Agent trên máy Windows của trẻ
+
+1. Tạo hoặc chọn một **tài khoản Windows cục bộ tiêu chuẩn** cho trẻ. Ví dụ, trong **Settings → Accounts → Other users → Add account**, chọn thêm người dùng không có tài khoản Microsoft và đặt tên `OGKChild`. Tên này thuộc Windows, còn tên hồ sơ trẻ thuộc dashboard.
+2. Mở thư mục giải nén trên máy trẻ. Nhấp phải **`install_service.bat`** và chọn **Run as administrator**. Nếu chỉ thấy **Run with PowerShell**, bật hiển thị đuôi tệp và kiểm tra bạn đã chọn đúng tệp `.bat`. Có thể mở **Administrator: Command Prompt**, dùng `cd /d "đường-dẫn-thư-mục-giải-nén"` rồi chạy `install_service.bat`.
+3. Điền lần lượt các ô bộ cài hỏi.
+
+| Bộ cài hỏi | Ví dụ |
+|---|---|
+| Server URL | `https://192.168.1.20:8000`, địa chỉ đã mở dashboard |
+| Server certificate SHA-256 fingerprint | 64 ký tự lấy từ `server.pem` ở bước 2. Nếu lấy trực tiếp từ OpenSSL, chép phần sau dấu `=` |
+| Local Windows account of the child | `OGKChild`, tên tài khoản Windows tiêu chuẩn |
+| One-time pairing code | Mã 8 ký tự mới tạo trên dashboard |
+
+Bộ cài đăng ký Windows Service `OGKChildAgent` và lưu cấu hình. Đăng nhập Windows bằng `OGKChild` để biểu tượng khay OGK xuất hiện. Nếu Server chạy bằng tài khoản khác trên cùng máy, dùng **Switch user** để giữ Server hoạt động khi chuyển sang trẻ.
+
+Nếu cần Cổng học tập, mở địa chỉ Server cộng `/child` trên máy trẻ và dùng **mã ghép đôi mới**. Dashboard phụ huynh dùng địa chỉ gốc.
+
+## 5. Xác nhận cài thành công
+
+- Trong PowerShell hoặc Command Prompt quyền admin, chạy `sc.exe query OGKChildAgent`. Dịch vụ cần ở trạng thái **`STATE : 4 RUNNING`**.
+- Trong phiên đăng nhập của trẻ, kiểm tra thấy biểu tượng OGK ở khay và thiết bị **Agent online** trong mục **Thiết bị của trẻ** trên dashboard. Hai dấu hiệu này kiểm tra Agent và khay độc lập với kết nối của trang dashboard.
+- Mở Notepad ở phiên trẻ rồi bấm **Khóa ngay phiên Windows** trên điện thoại. Windows cần hiện màn hình khóa và dashboard cần báo **Đã áp dụng khóa Windows**. Nếu đo để nghiệm thu, bấm giờ từ lúc gửi lệnh đến lúc Windows hiện màn hình khóa.
+- Sau khi khởi động lại máy trẻ, Agent và khay cần tự chạy khi đăng nhập. Nếu Server chạy thủ công trên cùng máy, mở lại Server trước khi kiểm tra Agent online.
+
+## 6. Thử DNS nếu cần
+
+Trên máy trẻ, chạy trực tiếp `dns_proxy.exe` từ thư mục có `blocklist.json` và giữ tiến trình mở. Kiểm tra proxy trước:
+
+```bat
+nslookup -type=A www.google.com 127.0.0.1
+```
+
+Khi thấy địa chỉ SafeSearch `216.239.38.120`, ghi lại DNS hiện tại của bộ điều hợp đang dùng. Mở `ncpa.cpl`, vào **Wi-Fi hoặc Ethernet → Properties → Internet Protocol Version 4 (TCP/IPv4)** và đặt DNS chính là `127.0.0.1`. Để trống DNS dự phòng trong lượt thử. Sau đó kiểm tra DNS mặc định:
+
+```bat
+nslookup -type=A www.google.com
+nslookup example.com
+```
+
+Kết quả cần thấy địa chỉ resolver `127.0.0.1`, Google trả địa chỉ SafeSearch và `example.com` vẫn phân giải được. Nếu DNS trở về `127.0.2.2`, kiểm tra Cloudflare WARP hoặc cấu hình DNS do máy quản lý. Trên máy thử cá nhân đang dùng WARP, ngắt WARP rồi đặt lại DNS thử nghiệm. [Tài liệu Cloudflare](https://developers.cloudflare.com/cloudflare-one/team-and-resources/devices/cloudflare-one-client/troubleshooting/diagnostic-logs/)
+
+## 7. Tắt hoặc gỡ OGK
+
+1. Nếu đã đổi DNS, **khôi phục cấu hình DNS cũ trước khi đóng `dns_proxy.exe`**. Nếu cấu hình cũ dùng DNS tự động, chọn **Obtain DNS server address automatically**.
+2. Mở PowerShell bằng quyền Administrator trên máy trẻ. Dừng Agent và khay:
+
+   ```powershell
+   Stop-Service OGKChildAgent
+   Get-Process ogk_tray -ErrorAction SilentlyContinue | Stop-Process
    ```
 
-3. Cho phép TCP 8000 đến máy chủ từ mạng LAN dùng để thử. Trên điện thoại, mở `https://192.168.1.20:8000/`, đăng nhập và tạo mã ghép Agent. Lấy vân tay SHA-256 từ bản sao chứng chỉ máy chủ đáng tin cậy, ví dụ `openssl x509 -in server.pem -noout -fingerprint -sha256`. Dùng vân tay của chứng chỉ máy chủ được phục vụ qua TLS.
-4. Trên máy trẻ, giải nén ZIP và chạy `install_service.bat` bằng quyền quản trị. Nhập URL HTTPS, vân tay SHA-256, tên tài khoản Windows cục bộ chuẩn của trẻ và mã một lần. Đăng nhập bằng tài khoản đó để Tray xuất hiện, rồi kiểm tra Agent online trên dashboard. Cổng học tập tại `/child` cần mã riêng nếu cũng dùng trong demo.
-5. Sau khi khởi động lại máy trẻ, kiểm tra Agent và Tray hoạt động rồi thử **Khóa ngay phiên Windows**. DNS proxy có thể chạy riêng bằng `dns_proxy.exe` trong thư mục gói khi cần demo lọc DNS.
+3. Trên máy chủ, nhấn **Ctrl + C** trong cửa sổ Server để dừng. Dừng tạm thời giữ ghép đôi, và Agent vẫn đặt tự chạy cùng Windows.
+4. Để gỡ Agent, giữ Server truy cập được và chạy `uninstall_service.bat` bằng quyền quản trị. Làm theo yêu cầu xác thực tài khoản phụ huynh.
 
-### Demo dashboard và Cổng học tập trên một máy
+## Xử lý lỗi thường gặp
 
-### 👉 Cách 1: Khởi chạy Trọn gói 1-Click (Khuyên dùng khi Demo)
-1. Giải nén file `OGK_Deploy_Package_x64.zip` hoặc copy thư mục `dist_package` vào máy tính (Ví dụ: `C:\OGK_System`).
-2. Nhấp đúp chuột vào file **`Start_App.bat`**.
-3. **Điều gì sẽ tự động diễn ra mà không cần gõ bất kỳ lệnh nào?**
-   - File `ogk_server.exe` tự khởi động ngầm.
-   - Trình duyệt web mặc định (Chrome, Edge) **tự động mở thẳng** địa chỉ:
-     👉 **`http://127.0.0.1:8000`**
-   - Lần đầu, Dashboard yêu cầu tạo tài khoản phụ huynh (mật khẩu ≥ 10 ký tự) và hồ sơ trẻ.
-   - Để chạy kèm Agent debug: `Start_App.bat --with-agent` (máy cần ghép đôi trước bằng
-     `agent_service.exe enroll <MÃ>` với mã tạo ở mục "Thiết bị của trẻ").
+| Hiện tượng | Kiểm tra |
+|---|---|
+| PowerShell không tìm thấy `ogk_server.exe` | Mở PowerShell từ thư mục giải nén có chính file này. Kiểm tra bằng `Test-Path .\ogk_server.exe -PathType Leaf`. |
+| `Can't open ... openssl.cnf` | Dùng bước tạo `ogk-req.cnf` và tùy chọn `-config` ở trên. |
+| Điện thoại không mở dashboard | Kiểm tra cùng Wi-Fi, URL đúng IP và cổng, Server còn chạy, firewall cho LAN truy cập và điện thoại tin cậy CA. |
+| `Expected 64 hexadecimal characters` | Dán toàn bộ vân tay SHA-256 của chứng chỉ Server. Dòng nhập chỉ cần phần sau dấu `=`. |
+| `FAILED 1060`, `FAILED 1053` hoặc Agent ngoại tuyến | Kiểm tra `sc.exe query OGKChildAgent` và phiên bản gói. Nếu đang dùng bản cũ gặp 1053, thay `agent_service.exe` trong `C:\Program Files\OGKAgent` bằng file từ nhánh hiện tại rồi chạy `sc.exe start OGKChildAgent` bằng quyền admin. Ghép lại chỉ khi Agent chưa lưu được ghép đôi. |
+| Thông tin Agent vẫn chưa rõ | Từ PowerShell admin, chạy `& "$env:ProgramFiles\OGKAgent\agent_service.exe" status` để xem URL và trạng thái ghép đôi. |
+| DNS trực tiếp không phản hồi | Kiểm tra `dns_proxy.exe` vẫn đang chạy và lắng nghe UDP `127.0.0.1:53`. Giữ DNS cũ cho tới khi truy vấn trực tiếp thành công. |
 
----
+## Kịch bản demo sau khi cài
 
-### 👉 Cách 2: Chạy Từng File .EXE Riêng Lẻ Thủ Công
-Nếu muốn kiểm tra từng file thực thi độc lập:
-1. **Chạy Server:**
-   - Nhấp đúp vào **`ogk_server.exe`**.
-   - Mở trình duyệt bất kỳ gõ: `http://127.0.0.1:8000`.
-2. **Chạy Agent giám sát máy con:**
-   - Nhấp đúp vào **`agent_service.exe`** (hoặc chạy qua `install_service.bat` bằng chuột phải chọn *Run as administrator* để đăng ký thành Windows Service).
-3. **Chạy DNS Proxy lọc mạng:**
-   - Mở Command Prompt bằng **"Run as administrator"** và chạy `Start_App.bat --with-dns` (cổng UDP 53 cần quyền Admin).
-
----
-
-## III. KỊCH BẢN DEMO CHI TIẾT TỪNG BƯỚC CHO GIẢNG VIÊN / HỘI ĐỒNG (5 PHÚT)
-
-Kịch bản dưới đây được thiết kế để gây ấn tượng mạnh với Hội đồng đánh giá, chứng minh tính minh bạch, sự chuyên nghiệp và đáp ứng trọn vẹn yêu cầu **Zero-CLI**:
-
-### 🎯 BƯỚC 1: Trình diễn Khóa / Mở Khóa Cửa Sổ Trẻ Em (< 1 Giây - Không ảnh hưởng Windows)
-1. Trên trình duyệt tại `http://127.0.0.1:8000`, chỉ vào góc phải:
-   - Điểm báo WebSocket hiển thị màu xanh lá: **"Trực tuyến (Realtime WebSocket)"**.
-2. Bấm vào nút màu đỏ nổi bật: **"🔒 Khóa cửa sổ trẻ (< 1s)"**.
-3. **Kết quả quan sát trực tiếp trên màn hình:**
-   - Cửa sổ ứng dụng của trẻ (`child_client.exe`) lập tức phóng to toàn màn hình (Fullscreen Overlay), chế độ luôn nổi (`TopMost`), phong tỏa toàn bộ tương tác chuột/bàn phím vào nội dung bên dưới.
-   - Hiển thị màn hình khóa thân thiện: *"Đã hết giờ dùng máy hoặc ba mẹ tạm khóa cửa sổ. Hãy nghỉ ngơi một chút nhé!"*.
-   - **Đặc biệt:** Hệ điều hành Windows của bạn **hoàn toàn bình thường**, không bị văng ra màn hình khóa Windows (`LockWorkStation`).
-4. **Mở khóa linh hoạt:**
-   - Người lớn có thể nhập trực tiếp mã PIN bảo mật đã thiết lập trên màn hình của trẻ, HOẶC:
-   - Trên Web Dashboard, bấm **"🔓 Mở khóa cửa sổ"**: Cửa sổ của trẻ lập tức tự động thu nhỏ trở về khung di động bình thường!
-
----
-
-### 🎯 BƯỚC 2: Trình diễn Giảm Bớt Thời Gian (Trừ giờ tức thì qua WebSocket)
-1. Trên Web Dashboard tại thẻ **"Thời gian dùng hôm nay"**, quan sát cụm nút **⚡ Giảm bớt thời gian**:
-   - Bấm nút **"-15 phút"** hoặc **"-30 phút"** (hoặc nhập số phút tùy chỉnh rồi bấm "Trừ").
-2. **Hiệu ứng thời gian thực ngay lập tức:**
-   - API `POST /policy/deduct-time` được gọi và cập nhật cơ sở dữ liệu SQLite.
-   - Tín hiệu WebSocket `time_deducted` bắn xuống máy con trong 0.2 giây.
-   - Trên Cửa sổ của trẻ, một thông báo Toast nổi màu cam xuất hiện:
-     > *"⚠️ Ba mẹ đã điều chỉnh giảm 15 phút thời gian giải trí!"*
-   - Thanh hạn mức trên đồng hồ Status Bar của trẻ lập tức nhảy lùi số phút.
-   - Nếu số phút còn lại sau khi trừ $\le 0$, hệ thống tự động kích hoạt màn hình khóa In-App Lock!
-
----
-
-### 🎯 BƯỚC 3: Trình diễn Chặn Ứng dụng Bằng File Picker Tự Tính SHA-256 (Không cần gõ mã băm)
-1. Cuộn chuột xuống mục **"🚫 Quản lý Ứng dụng Bị chặn"**.
-2. Nhấn vào nút: **"📁 Chọn file ứng dụng (.exe)..."**.
-3. Chọn một file thực thi bất kỳ trên máy (Ví dụ: `Notepad.exe`, `Calculator.exe` hoặc file game).
-4. **Quan sát sự kỳ diệu:**
-   - Trình duyệt tự động dùng thuật toán Web Crypto đọc file và tính mã băm SHA-256 64 ký tự hex ngay lập tức trong 0.05 giây!
-   - Ô "Tên gợi nhớ" và "Mã băm SHA-256" tự động được điền đầy đủ.
-5. Nhấn nút **"+ Thêm chặn"** -> Ứng dụng xuất hiện ngay trong bảng danh sách cấm.
-6. Nhấn nút **"💾 Áp dụng tất cả chính sách"**:
-   - Hệ thống thông báo thành công và tăng version chính sách (ví dụ v2 -> v3).
-   - Tín hiệu `sync_policy` được bắn tức thì qua WebSocket đến Agent.
-7. **Thử nghiệm trên máy con:**
-   - Mở ứng dụng vừa bị chặn lên (kể cả khi đổi tên file từ `Notepad.exe` thành `BaiHoc.exe`):
-   - Trong vòng 1 giây, tiến trình bị tắt lập tức (`terminate`), và hộp thoại popup Windows hiện lên minh bạch thông báo:
-     > *"Ứng dụng đã bị chặn do nằm trong danh sách hạn chế của cha mẹ."*
-
----
-
-### 🎯 BƯỚC 4: Trình diễn Kéo chuột chỉnh Ma trận Lịch tuần 7x48 (Schedule Matrix)
-1. Cuộn đến mục **"📅 Ma trận Lịch Tuần Cho phép / Khóa máy"**.
-2. Giới thiệu bảng ma trận: 7 hàng (Thứ 2 đến Chủ Nhật) x 48 cột (mỗi ô là 30 phút, tổng cộng đúng 336 slot).
-3. **Thao tác trực quan:**
-   - Nhấn nút tiện ích nhanh: **"Khóa ban đêm (22h - 6h)"** -> toàn bộ các ô từ 22:00 đêm đến 06:00 sáng lập tức chuyển sang màu đỏ.
-   - Nhấn nút tiện ích: **"Khóa giờ học (8h-11h30 & 14h-17h)"** -> các khung giờ học chuyển đỏ.
-   - Dùng chuột **kéo thả (Drag & Drop)** tự do trên bất kỳ ô nào để bật xanh / tắt đỏ.
-4. Bấm **"Áp dụng tất cả chính sách"** để lưu ma trận 336 ký tự vào SQLite.
-
----
-
-### 🎯 BƯỚC 5: Trình diễn Cửa sổ Trẻ Em (Mobile App Library & Tìm kiếm Thông minh)
-1. Khi chạy `Start_App.bat`, cửa sổ ứng dụng của trẻ sẽ tự động mở với thiết kế phong cách **Mobile Grid / Glassmorphism** hiện đại:
-   - **Thanh trạng thái (Status Bar):** Đồng hồ kỹ thuật số trực tiếp, thời lượng còn lại hôm nay (`⏳ Còn lại: 105p / 120p`), biểu tượng Pin `100% 🔋` và Sóng `📶 5G`.
-   - **Thư viện ứng dụng theo danh mục (App Folders):** 5 nhóm kính mờ: *Học tập (Chrome, Edge, Duolingo...)*, *Sáng tạo (Scratch, Python, Word...)*, *Mạng xã hội*, *Giải trí*, *Trò chơi*. Nhấp vào thư mục để mở rộng danh sách app bên trong.
-   - **Thanh tìm kiếm thông minh (Smart App Search):**
-     - Đặt phía trên Dock: Thử gõ `Chrome` hoặc `Word` -> Hiển thị badge xanh **"✓ Cho phép mở"** và có thể bấm để khởi chạy ứng dụng trực tiếp!
-     - Thử gõ `Roblox` (hoặc app trong danh sách cấm) -> Hiển thị badge đỏ **"✕ Đang bị hạn chế"**, làm mờ icon và giải thích lý do minh bạch khi bấm vào.
-   - **Thanh Dock nổi (Floating Dock):** 3 tiện ích thiết yếu luôn sẵn sàng: Trình duyệt an toàn (Safe Browser), Ghi chú bài học (Notes), Xin thêm giờ (Hotline).
-2. Trẻ nhấn nút nổi bật: **"✨ Xin thêm giờ"**:
-   - Popup mở lên cho phép chọn: `+15 phút`, `+30 phút`, `+45 phút` và nhập lý do.
-   - Bấm **"Gửi yêu cầu"**: Yêu cầu lập tức được chuyển lên Server qua `POST /requests/`.
-3. Phụ huynh trên Web Dashboard (`http://127.0.0.1:8000`) thấy yêu cầu xuất hiện ngay tức thì trong **"Trung tâm Phê duyệt (Approval Center)"** -> Bấm **"Duyệt +15p"**.
-4. Cửa sổ Client của trẻ lập tức nhận thông báo chúc mừng, thời gian trên thanh Status Bar tự động cộng thêm 15 phút!
-
----
-
-### 🎯 BƯỚC 6: Trình diễn Cơ chế Đồng thuận Giám sát (Consent Dialog - Tuyệt đối không chụp lén)
-1. Trên Web Dashboard của Phụ huynh, bấm nút: **"👁️ Xem màn hình"**.
-2. **Hệ thống minh bạch hoạt động:**
-   - Agent **tuyệt đối không âm thầm chụp trộm**.
-   - Trên màn hình của trẻ, một hộp thoại ưu tiên toàn màn hình bật lên với đồng hồ đếm ngược 30 giây:
-     > *"Ba mẹ đang yêu cầu xem hoạt động màn hình của bạn. Để đảm bảo tính minh bạch, bạn có đồng ý chia sẻ màn hình hiện tại không?"*
-   - Kèm 2 lựa chọn: **"Đồng ý chia sẻ"** hoặc **"Từ chối"**.
-3. Nếu trẻ bấm **"Đồng ý chia sẻ"**: Web Dashboard nhận phản hồi đồng ý qua WebSocket.
-4. Nếu trẻ bấm **"Từ chối"** hoặc sau 30 giây không phản hồi: Dashboard nhận thông báo từ chối minh bạch.
-
----
-
-### 🎯 BƯỚC 7: Trình diễn Đóng phiên làm việc an toàn (Không làm sập nguồn máy tính)
-1. Trên Web Dashboard của Phụ huynh, bấm nút: **"🚪 Đóng phiên làm việc"**.
-2. Hộp thoại xác nhận hiện ra -> Bấm **OK**.
-3. **Phản ứng trên máy con:**
-   - Cửa sổ làm việc của trẻ tự động thu nhỏ và đóng phiên làm việc an toàn.
-   - **Tuyệt đối không làm sập nguồn máy tính hay tắt hệ điều hành Windows!**
-
----
-
-### 🎯 BƯỚC 8: Tắt toàn bộ hệ thống khi kết thúc
-Chạy **`Start_App.bat --stop`**: máy chủ, Agent debug và DNS Proxy đều được dừng.
-
----
-
-## IV. BẢNG TỔNG HỢP KIỂM CHỨNG TÍNH NĂNG (CHECKLIST NGHIỆM THU)
-
-| STT | Tính năng yêu cầu | Trạng thái | Minh chứng trực quan |
-| :---: | :--- | :---: | :--- |
-| **1** | Chạy độc lập không cần Python | ✅ HOÀN TẤT | Chạy trực tiếp từ các file `.exe` / `Start_App.bat` |
-| **2** | 100% Zero-CLI cho Phụ huynh & Học sinh | ✅ HOÀN TẤT | Thao tác chọn file, thanh trượt, kéo chuột, UI thân thiện |
-| **3** | Cửa sổ Trẻ Em Mobile Launcher (App Library) | ✅ HOÀN TẤT | Khung di động, Glassmorphism, Status Bar, App Folders |
-| **4** | Thanh tìm kiếm app thông minh | ✅ HOÀN TẤT | Tự động so khớp Policy: hiện badge "✓ Cho phép" hoặc "✕ Hạn chế" |
-| **5** | Khóa cô lập cửa sổ (In-App Lock Overlay) | ✅ HOÀN TẤT | In-Page Topmost Overlay, mở khóa bằng mã PIN phụ huynh hoặc Web Dashboard |
-| **6** | Giảm bớt thời gian (Trừ giờ thời gian thực) | ✅ HOÀN TẤT | Nút -15p, -30p trên Dashboard, WebSocket toast thông báo tức thì |
-| **7** | Xin thêm giờ & Phê duyệt AJAX | ✅ HOÀN TẤT | Modal xin giờ trên Child UI -> Phụ huynh duyệt -> Cộng giờ tức thì |
-| **8** | Cơ chế Đồng thuận Giám sát (Consent) | ✅ HOÀN TẤT | Không chụp lén; Popup 30s hỏi ý kiến trẻ trước khi xem màn hình |
-| **9** | Đóng phiên làm việc an toàn | ✅ HOÀN TẤT | Không gọi `shutdown /s`, bảo vệ toàn vẹn hệ điều hành Windows |
-| **10** | Tự động tính SHA-256 từ file .exe | ✅ HOÀN TẤT | Chọn file là tự tính hash bằng Web Crypto trong < 100ms |
-| **11** | Chặn app vi phạm dù đổi tên | ✅ HOÀN TẤT | Nhận diện mã băm nhị phân thực tế, terminate < 1.5s |
-| **12** | Đóng gói Trọn gói 1-Click | ✅ HOÀN TẤT | `Start_App.bat` và `dist/OGK_Deploy_Package_x64.zip` |
-
+1. **Khóa ngay:** dùng Notepad ngoài Cổng học tập, gửi lệnh từ điện thoại và ghi độ trễ tới màn hình khóa Windows. Tiêu chí của đề là trong 5 giây.
+2. **Quota và lịch:** thử từ trạng thái còn giờ. Khi hết quota, quan sát đếm ngược 60 giây để lưu bài. Kiểm tra khóa khi vào giờ nghỉ theo lịch bằng một lượt riêng.
+3. **Xin thêm giờ:** trong Cổng học tập, chọn **Xin thêm giờ**. Trên dashboard, vào **Duyệt xin thêm giờ** để duyệt yêu cầu.
+4. **Chặn ứng dụng:** chọn tệp thực thi trong dashboard, tính SHA-256 và lưu chính sách. Thử mở ứng dụng trên máy trẻ, rồi xem sự kiện và giải thích trong Cổng học tập.
+5. **DNS và minh bạch:** kiểm tra DNS mặc định, xem **Hôm nay em đã dùng gì**, rồi nếu có demo chia sẻ màn hình, để trẻ chọn chia sẻ và tự dừng.
