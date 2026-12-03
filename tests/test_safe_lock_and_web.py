@@ -139,12 +139,14 @@ class TestSafeLockAndWeb(unittest.TestCase):
         self.assertNotIn("getDisplayMedia", html, "Parent dashboard must never call getDisplayMedia")
 
     def test_child_js_screen_share_and_proxy_options(self):
-        """Kiểm tra cấu hình child.js có preferCurrentTab: true, toBlob binary streaming 15-30 FPS, flow control bufferedAmount, init_completed và proxy cho web apps."""
+        """Kiểm tra cấu hình child.js hỗ trợ chọn toàn màn hình (monitor), toBlob binary streaming 15-30 FPS, flow control bufferedAmount và init_completed."""
         child_js_path = os.path.join(BASE_DIR, "server", "static", "js", "child.js")
         with open(child_js_path, "r", encoding="utf-8") as f:
             content = f.read()
 
-        self.assertIn('preferCurrentTab: true', content)
+        self.assertIn('displaySurface: "monitor"', content)
+        self.assertIn('preferCurrentTab: false', content)
+        self.assertIn('monitorTypeSurfaces: "include"', content)
         self.assertIn('selfBrowserSurface: "include"', content)
         self.assertNotIn('/proxy/web?url=', content)
         self.assertIn('bufferedAmount', content)

@@ -1380,13 +1380,15 @@ async function respondScreenConsent(approved) {
   try {
     const stream = await navigator.mediaDevices.getDisplayMedia({
       video: {
-        displaySurface: "browser",
+        displaySurface: "monitor",
         cursor: "always",
         frameRate: { ideal: 30, max: 30 }
       },
       audio: false,
-      preferCurrentTab: true,
+      preferCurrentTab: false,
       selfBrowserSurface: "include",
+      monitorTypeSurfaces: "include",
+      surfaceSwitching: "include",
       systemAudio: "exclude"
     });
 
