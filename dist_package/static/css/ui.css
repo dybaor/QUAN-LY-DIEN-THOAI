@@ -1626,3 +1626,15 @@ fieldset:disabled {
         transition: none;
     }
 }
+
+.ogk-brand-mark {
+    display: block;
+    object-fit: contain;
+}
+
+.ogk-child-avatar {
+    background: linear-gradient(135deg, #0f766e 0%, #0d9488 100%);
+    color: #ffffff;
+    border: 1px solid rgba(15, 118, 110, 0.25);
+    box-shadow: 0 2px 8px rgba(15, 118, 110, 0.16);
+}

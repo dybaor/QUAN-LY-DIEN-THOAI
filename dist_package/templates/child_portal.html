@@ -5,10 +5,11 @@
     <meta http-equiv="Content-Security-Policy" content="frame-src https://www.google.com https://google.com; object-src 'none'">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Người Bạn Đồng Hành — Cửa Sổ Trẻ Em (Child Portal)</title>
+    <link rel="icon" type="image/svg+xml" href="/static/img/ogk-logo.svg">
     <!-- Tailwind CSS CDN để hỗ trợ layout nhanh chóng -->
     <script src="https://cdn.tailwindcss.com"></script>
     <link rel="stylesheet" href="/static/css/child.css">
-    <link rel="stylesheet" href="/static/css/ui.css?v=mobile2">
+    <link rel="stylesheet" href="/static/css/ui.css?v=mobile4">
     <style>
         @keyframes loadingBar {
             0% { transform: translateX(-100%); }
@@ -32,8 +33,8 @@
         <div class="relative mb-6">
             <!-- Glowing pulse ring -->
             <div class="absolute -inset-4 bg-gradient-to-r from-cyan-500 to-teal-400 rounded-full blur-xl opacity-40 animate-pulse"></div>
-            <div class="relative w-24 h-24 rounded-3xl bg-slate-900 border border-cyan-500/40 flex items-center justify-center text-5xl shadow-2xl">
-                ⏳
+            <div class="relative w-24 h-24 rounded-3xl bg-slate-900 border border-cyan-500/40 flex items-center justify-center p-3 shadow-2xl">
+                <img src="/static/img/ogk-logo.svg" alt="Logo Người Bạn Đồng Hành" class="w-full h-full rounded-2xl object-contain">
             </div>
         </div>
         
@@ -67,9 +68,8 @@
             
             <!-- Logo & Bé An -->
             <div class="flex items-center space-x-3">
-                <div class="w-10 h-10 sm:w-11 sm:h-11 rounded-2xl bg-gradient-to-tr from-cyan-500 to-emerald-400 flex items-center justify-center text-xl sm:text-2xl shadow-lg shadow-cyan-500/20 flex-shrink-0">
-                    🌟
-                </div>
+                <img src="/static/img/ogk-logo.svg" alt="Logo Người Bạn Đồng Hành"
+                    class="ogk-brand-mark w-10 h-10 sm:w-11 sm:h-11 rounded-2xl shadow-lg shadow-cyan-500/20 flex-shrink-0">
                 <div class="min-w-0">
                     <div class="flex flex-wrap items-center gap-2">
                         <h1 class="text-base sm:text-lg font-black tracking-tight text-white truncate">Trạm Học Tập — <span id="childNameDisplay">Bé An</span></h1>

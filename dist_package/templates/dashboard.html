@@ -4,10 +4,11 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Người Bạn Đồng Hành — Dashboard Quản Trị Phụ Huynh</title>
+    <link rel="icon" type="image/svg+xml" href="/static/img/ogk-logo.svg">
     <script src="https://cdn.tailwindcss.com"></script>
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
     <script src="/static/js/app.js"></script>
-    <link rel="stylesheet" href="/static/css/ui.css?v=mobile3">
+    <link rel="stylesheet" href="/static/css/ui.css?v=mobile4">
     <script src="/static/js/time-timeline.js"></script>
     <style>
         .slot-cell {
@@ -125,9 +126,8 @@
     <header class="bg-teal-700 text-white shadow-lg sticky top-0 z-40">
         <div class="max-w-7xl mx-auto px-4 sm:px-6 py-3.5 flex justify-between items-center">
             <div class="flex items-center space-x-3">
-                <div class="w-10 h-10 rounded-xl bg-teal-800 flex items-center justify-center font-black text-xl shadow-inner flex-shrink-0">
-                    🛡️
-                </div>
+                <img src="/static/img/ogk-logo.svg" alt="Logo Người Bạn Đồng Hành"
+                    class="ogk-brand-mark w-10 h-10 rounded-xl flex-shrink-0 shadow-sm">
                 <div>
                     <div class="text-lg md:text-xl font-bold tracking-tight">Người Bạn Đồng Hành</div>
                     <div class="text-[11px] md:text-xs text-teal-200 hidden sm:block">Cùng con xây dựng thói quen sử dụng thiết bị</div>
@@ -249,8 +249,9 @@
         <!-- Top Header: Tinh giản chỉ hiển thị Tên bé, Trạng thái & Device ID -->
         <section class="bg-white rounded-2xl p-4 shadow-sm border border-slate-200/80 flex items-center justify-between">
             <div class="flex items-center space-x-3.5">
-                <div class="w-11 h-11 rounded-2xl bg-teal-50 text-teal-700 border border-teal-200 flex items-center justify-center font-bold text-xl shadow-inner flex-shrink-0">
-                    👶
+                <div id="childAvatarInitials" aria-hidden="true"
+                    class="ogk-child-avatar w-11 h-11 rounded-2xl flex items-center justify-center font-extrabold text-sm tracking-tight flex-shrink-0">
+                    BY
                 </div>
                 <div>
                     <div class="flex items-center space-x-2.5">
@@ -964,7 +965,7 @@
         <div id="onboardingModal" class="fixed inset-0 z-[9999999] bg-slate-950/85 backdrop-blur-md hidden items-center justify-center p-4">
             <form class="bg-white rounded-3xl p-8 max-w-md w-full shadow-2xl border border-slate-200 text-center relative max-h-[95vh] overflow-y-auto"
                 onsubmit="event.preventDefault(); submitOnboardingOrAuth()">
-                <div class="w-16 h-16 rounded-2xl bg-teal-50 text-teal-600 border border-teal-200 mx-auto flex items-center justify-center text-3xl mb-4 shadow-inner">🛡️</div>
+                <img src="/static/img/ogk-logo.svg" alt="Logo Người Bạn Đồng Hành" class="w-16 h-16 rounded-2xl mx-auto mb-4 shadow-md">
                 <h2 id="onboardingTitle" class="text-2xl font-black text-slate-900 tracking-tight mb-2">Đăng nhập phụ huynh</h2>
                 <p id="onboardingDesc" class="text-slate-500 text-sm mb-6 leading-relaxed">Nhập tài khoản phụ huynh để quản lý.</p>
                 <div id="onboardingFields" class="space-y-4 text-left mb-6">
@@ -2473,12 +2474,22 @@
             }
         }
 
+        function computeChildInitials(name) {
+            const parts = String(name || '').trim().split(/\s+/).filter(Boolean);
+            if (!parts.length) return 'OG';
+            if (parts.length === 1) return parts[0].slice(0, 2).toLocaleUpperCase('vi-VN');
+            return (parts[0].charAt(0) + parts[parts.length - 1].charAt(0)).toLocaleUpperCase('vi-VN');
+        }
+
         function updateChildNameDisplay(name) {
+            const safeName = name || 'Bé yêu';
             const el = document.getElementById('parentChildNameDisplay');
-            if (el) el.innerText = name || 'Bé yêu';
+            if (el) el.innerText = safeName;
             const h = document.getElementById('childNameHeader');
-            if (h) h.innerText = name || 'Bé yêu';
-            document.title = `Người Bạn Đồng Hành — Quản lý ${name || 'Bé yêu'}`;
+            if (h) h.innerText = safeName;
+            const avatar = document.getElementById('childAvatarInitials');
+            if (avatar) avatar.textContent = computeChildInitials(safeName);
+            document.title = `Người Bạn Đồng Hành — Quản lý ${safeName}`;
         }
 
         function togglePinVisibility() {

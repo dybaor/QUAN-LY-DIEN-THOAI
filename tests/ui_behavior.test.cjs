@@ -783,4 +783,9 @@ test('mobile bottom-sheet backdrop and dashboard KPI ring update cleanly', async
     await app.run('loadDashboardStats()');
     assert.equal(app.nodes.get('kpiRemainMin').innerText, '90 phút');
     assert.equal(app.nodes.get('usageRingLabel').innerText, '25%');
+
+    app.run("updateChildNameDisplay('Bé Hà')");
+    assert.equal(app.nodes.get('childAvatarInitials').textContent, 'BH');
+    app.run("updateChildNameDisplay('An')");
+    assert.equal(app.nodes.get('childAvatarInitials').textContent, 'AN');
 });

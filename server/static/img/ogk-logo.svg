@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none" role="img" aria-label="OGK - Người Bạn Đồng Hành">
+  <defs>
+    <linearGradient id="ogkBg" x1="8" y1="6" x2="58" y2="60" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0f766e"/>
+      <stop offset="55%" stop-color="#0d9488"/>
+      <stop offset="100%" stop-color="#065f46"/>
+    </linearGradient>
+    <linearGradient id="ogkAccent" x1="20" y1="16" x2="46" y2="48" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="100%" stop-color="#ccfbf1"/>
+    </linearGradient>
+  </defs>
+  <rect x="2" y="2" width="60" height="60" rx="16" fill="url(#ogkBg)"/>
+  <rect x="2.75" y="2.75" width="58.5" height="58.5" rx="15.25" stroke="#ffffff" stroke-opacity="0.18" stroke-width="1.5"/>
+  <!-- Vòng bảo vệ cách điệu -->
+  <path d="M32 13.5C41.8 13.5 49 18.2 49 28.4C49 39.2 41.6 46.8 32 50.8C22.4 46.8 15 39.2 15 28.4C15 18.2 22.2 13.5 32 13.5Z"
+        stroke="url(#ogkAccent)" stroke-width="3.2" stroke-linejoin="round" fill="#ffffff" fill-opacity="0.08"/>
+  <!-- Hai hình khối đồng hành (phụ huynh & trẻ) -->
+  <circle cx="26.5" cy="27.5" r="3.4" fill="#ffffff"/>
+  <circle cx="38" cy="30" r="2.6" fill="#99f6e4"/>
+  <path d="M21 38.5C21.8 34.4 24.4 32.8 26.8 32.8C29.4 32.8 31.6 34.6 32.4 38.5"
+        stroke="#ffffff" stroke-width="2.9" stroke-linecap="round"/>
+  <path d="M34 39C34.7 36.1 36.3 34.8 38.2 34.8C40.1 34.8 41.6 36.1 42.3 39"
+        stroke="#99f6e4" stroke-width="2.6" stroke-linecap="round"/>
+</svg>
