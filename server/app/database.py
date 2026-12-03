@@ -41,7 +41,10 @@ _MIGRATIONS = {
         "lock_password_hash": "VARCHAR(255)",
         "pin_failed_count": "INTEGER DEFAULT 0",
         "pin_locked_until": "DATETIME",
+        "allowed_apps": "TEXT DEFAULT ''",
+        "allowed_domains": "TEXT DEFAULT ''",
         "blocked_categories": "VARCHAR(255) DEFAULT 'social_media,games,inappropriate'",
+        "safesearch_enabled": "BOOLEAN NOT NULL DEFAULT 1",
         "paused_until": "DATETIME",
     },
     "device_events": {

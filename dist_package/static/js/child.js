@@ -775,29 +775,42 @@ function extractDomain(url) {
   }
 }
 
-// Đối chiếu domain với danh sách tên miền bị hạn chế (Chính sách Phụ huynh + Mặc định)
+// Đối chiếu domain với danh sách tên miền bị hạn chế (Allowlist luôn ưu tiên > Blocklist)
+function parsePolicyDomainList(raw) {
+  if (!raw) return [];
+  if (typeof raw === 'string') {
+    try {
+      if (raw.trim().startsWith('[')) {
+        const parsed = JSON.parse(raw);
+        return Array.isArray(parsed) ? parsed.map(s => String(s).trim().toLowerCase()).filter(Boolean) : [];
+      }
+    } catch (e) {}
+    return raw.split(/[\s,;]+/).map(s => s.trim().toLowerCase()).filter(Boolean);
+  }
+  if (Array.isArray(raw)) {
+    return raw.map(s => String(s).trim().toLowerCase()).filter(Boolean);
+  }
+  return [];
+}
+
 function isDomainBlocked(domain) {
   if (!domain) return false;
-  const cleanDomain = domain.toLowerCase().trim();
+  const cleanDomain = domain.toLowerCase().trim().replace(/^www\./, '');
 
-  // 1. Đọc blocked_domains từ policy (nếu có)
-  let policyBlocked = [];
-  if (currentPolicy && currentPolicy.blocked_domains) {
-    const raw = currentPolicy.blocked_domains;
-    if (typeof raw === 'string') {
-      try {
-        if (raw.trim().startsWith('[')) {
-          policyBlocked = JSON.parse(raw);
-        } else {
-          policyBlocked = raw.split(',').map(s => s.trim().toLowerCase()).filter(Boolean);
-        }
-      } catch (e) {
-        policyBlocked = raw.split(',').map(s => s.trim().toLowerCase()).filter(Boolean);
-      }
-    } else if (Array.isArray(raw)) {
-      policyBlocked = raw.map(s => String(s).trim().toLowerCase()).filter(Boolean);
+  // 0. Kiểm tra allowlist ngoại lệ trước (luôn thắng blocklist)
+  const allowedList = parsePolicyDomainList(currentPolicy?.allowed_domains);
+  for (const a of allowedList) {
+    const aClean = a.replace(/^www\./, '');
+    if (aClean && (cleanDomain === aClean || cleanDomain.endsWith('.' + aClean))) {
+      return false;
     }
   }
+
+  // 1. Đọc blocked_domains và category_blocked_domains từ policy (nếu có)
+  const policyBlocked = [
+    ...parsePolicyDomainList(currentPolicy?.blocked_domains),
+    ...parsePolicyDomainList(currentPolicy?.category_blocked_domains),
+  ];
 
   // 2. Hợp nhất danh sách mặc định và chính sách phụ huynh
   const allBlocked = new Set([...DEFAULT_BLOCKED_DOMAINS, ...policyBlocked]);

@@ -1,4 +1,12 @@
 *.db
 *.db-shm
 *.db-wal
+*.log
 ogk_agent_data/
+ogk_secrets.json
+*.pem
+*.key
+*.csr
+*.srl
+*.cer
+*.cnf

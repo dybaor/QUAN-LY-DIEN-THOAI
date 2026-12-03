@@ -1,6 +1,6 @@
 import datetime
 
-from sqlalchemy import Boolean, Column, Date, DateTime, Float, ForeignKey, Integer, String, Text
+from sqlalchemy import Boolean, CheckConstraint, Column, Date, DateTime, Float, ForeignKey, Integer, String, Text
 from sqlalchemy.orm import relationship
 
 from .categories import DEFAULT_CHILD_AGE, default_blocked_categories
@@ -83,10 +83,31 @@ class Policy(Base):
     daily_quota_weekend_min = Column(Integer, default=180)
     schedule_matrix = Column(String, default="1" * 336)  # 7 ngày x 48 khung 30 phút
     blocked_apps = Column(String, default="")
+    allowed_apps = Column(String, default="", server_default="")
     blocked_domains = Column(String, default="")
+    allowed_domains = Column(String, default="", server_default="")
     blocked_categories = Column(String(255), default=default_blocked_categories(DEFAULT_CHILD_AGE))
+    safesearch_enabled = Column(Boolean, default=True, server_default="1", nullable=False)
     paused_until = Column(DateTime, nullable=True)
     updated_at = Column(DateTime, default=utcnow)
+
+
+class DomainCategory(Base):
+    """Bảng phân loại tên miền theo 6 nhóm nội dung (hỗ trợ seed và nạp danh sách chặn mở rộng)."""
+
+    __tablename__ = "domain_categories"
+    __table_args__ = (
+        CheckConstraint(
+            "category IN ('education','entertainment','social_media','games','inappropriate','unclassified')",
+            name="ck_domain_categories_category",
+        ),
+    )
+
+    id = Column(Integer, primary_key=True, index=True)
+    domain = Column(String(255), unique=True, index=True, nullable=False)
+    category = Column(String(32), index=True, nullable=False)
+    is_seed = Column(Boolean, default=False, nullable=False)
+    created_at = Column(DateTime, default=utcnow)
 
 
 class DeviceEvent(Base):

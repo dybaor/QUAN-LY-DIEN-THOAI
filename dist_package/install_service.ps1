@@ -58,6 +58,10 @@ try {
     foreach ($file in $files) {
         Copy-Item -LiteralPath (Join-Path $PSScriptRoot $file) -Destination $installPath -Force
     }
+    $blocklistSrc = Join-Path $PSScriptRoot 'blocklist.json'
+    if (Test-Path -LiteralPath $blocklistSrc -PathType Leaf) {
+        Copy-Item -LiteralPath $blocklistSrc -Destination $installPath -Force
+    }
 
     $config = @{
         server_url = $serverUri.GetLeftPart([UriPartial]::Authority)

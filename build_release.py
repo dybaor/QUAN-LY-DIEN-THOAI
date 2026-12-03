@@ -104,7 +104,8 @@ def build_agent_service(force: bool = False):
         raise FileNotFoundError(f"Không tìm thấy file nguồn: {src_file}")
 
     output_exe = DIST_DIR / "agent_service.exe"
-    latest_src_mtime = max(f.stat().st_mtime for f in (BASE_DIR / "agent").glob("*.py"))
+    src_files = list((BASE_DIR / "agent").glob("*.py")) + list((BASE_DIR / "dns_proxy").glob("*.py"))
+    latest_src_mtime = max(f.stat().st_mtime for f in src_files)
     if not force and output_exe.exists() and output_exe.stat().st_mtime > latest_src_mtime:
         size_mb = output_exe.stat().st_size / (1024 * 1024)
         log(f"Tái sử dụng bản build hiện có: {output_exe.name} ({size_mb:.2f} MB)", "SUCCESS")
@@ -117,6 +118,7 @@ def build_agent_service(force: bool = False):
         "--onefile",
         "--name", "agent_service",
         "--paths", str(BASE_DIR / "agent"),
+        "--paths", str(BASE_DIR / "dns_proxy"),
         "--hidden-import=win32timezone",
         "--hidden-import=win32serviceutil",
         "--hidden-import=win32service",
@@ -126,6 +128,10 @@ def build_agent_service(force: bool = False):
         "--hidden-import=servicemanager",
         "--hidden-import=win32pipe",
         "--hidden-import=win32security",
+        "--hidden-import=dnslib",
+        "--hidden-import=proxy_server",
+        "--hidden-import=safesearch",
+        "--hidden-import=network_dns",
         str(src_file),
     ]
 
@@ -237,6 +243,7 @@ def build_server(force: bool = False):
         "--paths", str(BASE_DIR / "server"),
         "--add-data", f"{BASE_DIR / 'server' / 'templates'};templates",
         "--add-data", f"{BASE_DIR / 'server' / 'static'};static",
+        "--add-data", f"{BASE_DIR / 'dns_proxy' / 'blocklist.json'};.",
         "--hidden-import=uvicorn.logging",
         "--hidden-import=uvicorn.loops",
         "--hidden-import=uvicorn.loops.auto",

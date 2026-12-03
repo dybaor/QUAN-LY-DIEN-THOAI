@@ -13,12 +13,14 @@ import json
 import threading
 import time
 from concurrent.futures import Future, TimeoutError
-from typing import Optional
+from typing import Callable, Optional
 
 import settings
 
 
 class UIBridge:
+    on_time_request: Optional[Callable[[int, str], None]] = None
+
     def state(self) -> Optional[dict]:
         raise NotImplementedError
 
@@ -27,6 +29,12 @@ class UIBridge:
 
     def publish_status(self, status: dict) -> None:
         """Thông tin hiển thị ở tooltip khay (thời gian còn lại, trạng thái tạm nghỉ...)."""
+
+    def notify_blocked_domain(self, domain: str, reason: str = "") -> None:
+        """Đẩy thông báo chặn tên miền ra khay hệ thống."""
+
+    def notify_blocked_app(self, app_name: str, reason: str = "") -> None:
+        """Đẩy thông báo dừng ứng dụng ra khay hệ thống."""
 
     def lock_session(self, command_id: str, *, valid_until: Optional[float] = None) -> str:
         raise NotImplementedError
@@ -37,6 +45,12 @@ class LocalBridge(UIBridge):
         import win_session
         self._win = win_session
         self.tray = tray
+        if self.tray:
+            self.tray.on_request_time = self._dispatch_time_request
+
+    def _dispatch_time_request(self, minutes: int, reason: str):
+        if self.on_time_request:
+            threading.Thread(target=self.on_time_request, args=(minutes, reason), daemon=True).start()
 
     def state(self):
         return self.tray.session_state() if self.tray else self._win.collect_state()
@@ -47,6 +61,14 @@ class LocalBridge(UIBridge):
     def publish_status(self, status):
         if self.tray:
             self.tray.set_status(status)
+
+    def notify_blocked_domain(self, domain: str, reason: str = "") -> None:
+        if self.tray:
+            self.tray.notify_blocked_domain(domain, reason)
+
+    def notify_blocked_app(self, app_name: str, reason: str = "") -> None:
+        if self.tray:
+            self.tray.notify_blocked_app(app_name, reason)
 
     def lock_session(self, command_id, *, valid_until=None):
         if not settings.LOCK_WINDOWS_USER:
@@ -69,6 +91,7 @@ class PipeBridge(UIBridge):
         self._thread: Optional[threading.Thread] = None
         self._pending_lock = None
         self._lock_sent = False
+        self._notifications: list[dict] = []
 
     def state(self):
         with self._lock:
@@ -80,6 +103,18 @@ class PipeBridge(UIBridge):
     def publish_status(self, status):
         with self._lock:
             self._status = dict(status)
+
+    def notify_blocked_domain(self, domain: str, reason: str = "") -> None:
+        with self._lock:
+            if len(self._notifications) >= 20:
+                self._notifications.pop(0)
+            self._notifications.append({"domain": domain, "reason": reason})
+
+    def notify_blocked_app(self, app_name: str, reason: str = "") -> None:
+        with self._lock:
+            if len(self._notifications) >= 20:
+                self._notifications.pop(0)
+            self._notifications.append({"app": app_name, "reason": reason})
 
     def lock_session(self, command_id, *, valid_until=None):
         if not settings.LOCK_WINDOWS_USER:
@@ -114,8 +149,16 @@ class PipeBridge(UIBridge):
                 return b'{}'
             if isinstance(request.get("state"), dict):
                 self._state = request["state"]
+            time_req = request.get("time_request")
+            if isinstance(time_req, dict) and self.on_time_request:
+                minutes = int(time_req.get("requested_minutes") or 15)
+                reason = str(time_req.get("reason") or "Bé xin thêm thời gian từ khay hệ thống")[:255]
+                threading.Thread(target=self.on_time_request, args=(minutes, reason), daemon=True).start()
             self._last_seen = time.monotonic()
             reply = {"status": dict(self._status)}
+            if self._notifications:
+                reply["notifications"] = list(self._notifications)
+                self._notifications.clear()
             if can_lock and self._pending_lock:
                 command_id, result, deadline = self._pending_lock
                 ack = request.get("lock_result")

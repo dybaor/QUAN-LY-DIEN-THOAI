@@ -36,6 +36,7 @@ WM_WTSSESSION_CHANGE = 0x02B1
 WTS_SESSION_LOCK = 0x7
 WTS_SESSION_UNLOCK = 0x8
 MENU_PORTAL = 1001
+MENU_REQUEST_TIME = 1002
 BASE_TIP = "OGK Người Bạn Đồng Hành — máy đang được ba mẹ quản lý"
 
 
@@ -50,6 +51,8 @@ def tooltip_text(status: dict) -> str:
         extra = "Đã hết thời gian sử dụng hôm nay"
     elif status.get("state") == "locked":
         extra = "Đang khóa trong Cổng học tập"
+    elif status.get("offline_expired"):
+        extra = f"Mất kết nối máy chủ {status.get('offline_days', '')} ngày · đang giữ chính sách"
     elif "remaining_min" in status:
         extra = f"Còn {status['remaining_min']} phút hôm nay"
     else:
@@ -67,6 +70,9 @@ class TrayApp:
         self._session_lock_known = False
         self._session_notifications = False
         self._warning_window = None
+        self._pending_time_request = None
+        self._req_lock = threading.Lock()
+        self.on_request_time = None
 
     def start_in_thread(self):
         threading.Thread(target=self.run, name="OGKTray", daemon=True).start()
@@ -175,16 +181,75 @@ class TrayApp:
         if lparam in (win32con.WM_RBUTTONUP, win32con.WM_LBUTTONUP):
             menu = win32gui.CreatePopupMenu()
             win32gui.AppendMenu(menu, win32con.MF_STRING, MENU_PORTAL, "Mở Cổng học tập của em")
+            win32gui.AppendMenu(menu, win32con.MF_STRING, MENU_REQUEST_TIME, "Xin thêm 15 phút")
             x, y = win32gui.GetCursorPos()
             win32gui.SetForegroundWindow(hwnd)
             win32gui.TrackPopupMenu(menu, win32con.TPM_LEFTALIGN, x, y, 0, hwnd, None)
             win32gui.PostMessage(hwnd, win32con.WM_NULL, 0, 0)
         return 0
 
+    def pop_time_request(self):
+        with self._req_lock:
+            req = self._pending_time_request
+            self._pending_time_request = None
+            return req
+
     def _on_command(self, hwnd, msg, wparam, lparam):
-        if win32api.LOWORD(wparam) == MENU_PORTAL:
+        cmd = win32api.LOWORD(wparam)
+        if cmd == MENU_PORTAL:
             webbrowser.open(settings.SERVER_URL + "/child")
+        elif cmd == MENU_REQUEST_TIME:
+            req = {"requested_minutes": 15, "reason": "Bé xin thêm 15 phút từ khay hệ thống"}
+            if self.on_request_time:
+                self.on_request_time(req["requested_minutes"], req["reason"])
+            else:
+                with self._req_lock:
+                    self._pending_time_request = req
+            try:
+                win32gui.Shell_NotifyIcon(win32gui.NIM_MODIFY, (
+                    self.hwnd, 0, win32gui.NIF_INFO, 0, 0, "",
+                    "Đã gửi yêu cầu xin thêm 15 phút tới ba mẹ.", 0, "OGK Người Bạn Đồng Hành", win32gui.NIIF_INFO,
+                ))
+            except pywintypes.error:
+                pass
         return 0
+
+    def notify_blocked_domain(self, domain: str, reason: str = ""):
+        """Hiển thị thông báo khay hệ thống khi chặn tên miền (trẻ luôn thấy lý do chặn)."""
+        if not self.hwnd:
+            return
+        reason_labels = {
+            "inappropriate": "Nội dung không phù hợp",
+            "social_media": "Mạng xã hội",
+            "games": "Trò chơi",
+            "entertainment": "Giải trí",
+            "education": "Giáo dục",
+            "custom": "Danh sách chặn của ba mẹ",
+            "category": "Nhóm nội dung bị hạn chế",
+        }
+        detail = reason_labels.get(reason, reason or "Quy định của ba mẹ")
+        message = f"Đã chặn {domain} ({detail})."[:255]
+        try:
+            win32gui.Shell_NotifyIcon(win32gui.NIM_MODIFY, (
+                self.hwnd, 0, win32gui.NIF_INFO, 0, 0, "",
+                message, 0, "OGK đã chặn trang web", win32gui.NIIF_WARNING,
+            ))
+        except pywintypes.error:
+            pass
+
+    def notify_blocked_app(self, app_name: str, reason: str = ""):
+        """Hiển thị thông báo khay hệ thống khi dừng ứng dụng bị cấm (không chặn im lặng)."""
+        if not self.hwnd:
+            return
+        detail = reason or "Ứng dụng nằm trong danh sách ba mẹ đã giới hạn"
+        message = f"Đã đóng {app_name}: {detail}."[:255]
+        try:
+            win32gui.Shell_NotifyIcon(win32gui.NIM_MODIFY, (
+                self.hwnd, 0, win32gui.NIF_INFO, 0, 0, "",
+                message, 0, "OGK đã dừng ứng dụng", win32gui.NIIF_WARNING,
+            ))
+        except pywintypes.error:
+            pass
 
     def set_status(self, status: dict):
         """Cập nhật tooltip và báo một lần khi bắt đầu thời gian lưu bài."""
@@ -217,7 +282,10 @@ def pipe_loop(app: TrayApp):
     lock_result = None
     last_status = time.monotonic()
     while True:
-        request = json.dumps({"state": app.session_state(), "lock_result": lock_result}).encode("utf-8")
+        payload = {"state": app.session_state(), "lock_result": lock_result}
+        if time_req := app.pop_time_request():
+            payload["time_request"] = time_req
+        request = json.dumps(payload).encode("utf-8")
         try:
             raw = win32pipe.CallNamedPipe(settings.PIPE_NAME, request, 65536, 2000)
             reply = json.loads(raw.decode("utf-8"))
@@ -225,6 +293,13 @@ def pipe_loop(app: TrayApp):
             if "status" in reply:
                 app.set_status(reply["status"])
                 last_status = time.monotonic()
+            for item in reply.get("notifications") or ():
+                if not isinstance(item, dict):
+                    continue
+                if item.get("domain"):
+                    app.notify_blocked_domain(item["domain"], item.get("reason", ""))
+                elif item.get("app"):
+                    app.notify_blocked_app(item["app"], item.get("reason", ""))
             if command := reply.get("lock"):
                 status = app.lock_session(command["user"], valid_until=command["deadline"])
                 lock_result = {"id": command["id"], "status": status}

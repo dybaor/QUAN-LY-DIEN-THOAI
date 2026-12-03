@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from .. import audit
 from ..daily_time import adjust_today
 from ..database import get_db
-from ..deps import Principal, authorize_child, client_ip, owned_child_ids, require_parent
+from ..deps import Principal, authorize_child, client_ip, owned_child_ids, require_device, require_parent
 from ..models import TimeRequest
 from ..websocket_manager import manager
 from .policy_events import add_event
@@ -18,6 +18,11 @@ router = APIRouter(prefix="/requests", tags=["Time Extension Requests"])
 
 class ApproveRequestSchema(BaseModel):
     duration_min: Optional[int] = Field(default=None, ge=5, le=180, description="Số phút phê duyệt cấp thêm")
+
+
+class AgentTimeRequestSchema(BaseModel):
+    requested_minutes: int = Field(default=15, ge=5, le=120, description="Số phút xin thêm")
+    reason: str = Field(default="Xin thêm thời gian từ khay hệ thống", max_length=255)
 
 
 def serialize(r: TimeRequest) -> dict:
@@ -49,6 +54,15 @@ def _load_owned(db: Session, principal: Principal, request_id: int) -> TimeReque
     if entry.status != "pending":
         raise HTTPException(status_code=409, detail="Yêu cầu đã được xử lý")
     return entry
+
+
+@router.post("/agent-submit")
+async def submit_agent_time_request(body: AgentTimeRequestSchema, principal: Principal = Depends(require_device),
+                                    db: Session = Depends(get_db)):
+    """Agent (từ Tray UI trong phiên trẻ) gửi yêu cầu xin thêm thời gian."""
+    entry = await create_request(db, principal.child_id, principal.device_id, body.requested_minutes,
+                                 body.reason.strip() or "Xin thêm thời gian từ khay hệ thống")
+    return {"status": "success", "request_id": entry.id, "requested_minutes": entry.requested_minutes}
 
 
 @router.get("/")

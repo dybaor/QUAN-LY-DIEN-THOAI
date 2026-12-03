@@ -5,10 +5,12 @@ import hashlib
 import hmac
 import json
 import os
+import re
 import secrets
 import uuid
 from datetime import datetime, timedelta
-from typing import Optional, Tuple
+from typing import Iterable, Optional, Tuple, Union
+from urllib.parse import urlparse
 
 from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError
@@ -124,3 +126,76 @@ def decode_token(token: str, kind: str) -> Optional[dict]:
     if claims.get("type") != kind or not claims.get("sub") or not claims.get("jti"):
         return None
     return claims
+
+
+# ---------- Chuẩn hóa tên miền cấp 2 (SLD) & bảo vệ riêng tư sự kiện ----------
+_DOMAIN_LABEL_RE = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$")
+_MULTI_PART_TLDS = {
+    "co.uk", "org.uk", "ac.uk", "gov.uk",
+    "com.vn", "edu.vn", "gov.vn", "net.vn", "org.vn", "info.vn",
+    "com.au", "net.au", "org.au",
+    "co.jp", "ne.jp", "or.jp",
+    "com.sg", "com.tw", "com.hk", "com.cn", "com.br",
+}
+
+
+def normalize_second_level_domain(raw_value: Optional[str]) -> Optional[str]:
+    """Chuẩn hóa URL/tên miền về Second-Level Domain hợp lệ (ví dụ: https://www.a.b.com.vn/x -> b.com.vn)."""
+    value = (raw_value or "").strip().lower()
+    if not value:
+        return None
+    if "://" in value:
+        host = urlparse(value).hostname or ""
+    else:
+        host = value.split("/", 1)[0].split("?", 1)[0].split("#", 1)[0].split(":", 1)[0]
+    host = host.strip().strip(".")
+    if not host or len(host) > 253 or ".." in host:
+        return None
+    parts = host.split(".")
+    if len(parts) < 2:
+        return None
+    if not all(_DOMAIN_LABEL_RE.match(label) for label in parts):
+        return None
+    if parts[-1].isdigit():
+        return None
+    if len(parts) >= 3 and ".".join(parts[-2:]) in _MULTI_PART_TLDS:
+        return ".".join(parts[-3:])
+    return ".".join(parts[-2:])
+
+
+def normalize_domain_list(raw_value: Union[None, str, Iterable[str]]) -> str:
+    """Chuẩn hóa danh sách tên miền phân tách bằng dấu phẩy/dòng mới thành chuỗi SLD phân tách dấu phẩy."""
+    if raw_value is None:
+        return ""
+    if isinstance(raw_value, str):
+        tokens = re.split(r"[\s,;]+", raw_value.strip())
+    else:
+        tokens = [str(item) for item in raw_value]
+    normalized = []
+    seen = set()
+    for token in tokens:
+        token = token.strip()
+        if not token:
+            continue
+        sld = normalize_second_level_domain(token)
+        if not sld:
+            raise ValueError(f"Tên miền không hợp lệ: {token}")
+        if sld not in seen:
+            seen.add(sld)
+            normalized.append(sld)
+    return ",".join(normalized)
+
+
+def sanitize_event_subject(event_type: str, subject: str) -> str:
+    """Chỉ giữ Second-Level Domain cho các sự kiện truy vấn/chặn web (không lưu full URL/path)."""
+    clean = (subject or "").strip()
+    if event_type in ("domain_query", "blocked_domain"):
+        sld = normalize_second_level_domain(clean)
+        if sld:
+            return sld
+        host = clean.lower()
+        if "://" in host:
+            host = urlparse(host).hostname or host
+        host = host.split("/", 1)[0].split("?", 1)[0].split("#", 1)[0].split(":", 1)[0].strip(".")
+        return (host or "unknown")[:255]
+    return clean[:255]

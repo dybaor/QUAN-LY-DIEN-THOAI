@@ -8,7 +8,7 @@ import os
 import sys
 import time
 import psutil
-from dnslib import DNSRecord
+from dnslib import DNSRecord, QTYPE
 
 CURRENT_DIR = os.path.dirname(os.path.abspath(__file__))
 if CURRENT_DIR not in sys.path:
@@ -64,14 +64,15 @@ def run_benchmark(samples_count: int = 30):
         latencies_ms.append(t_ms)
 
         resp = DNSRecord.parse(resp_bytes)
-        ip = str(resp.rr[0].rdata) if resp.rr else "NXDOMAIN"
+        rtypes = [QTYPE[rr.rtype] for rr in resp.rr] if resp.rr else []
+        ip = str(resp.rr[-1].rdata) if resp.rr else "NXDOMAIN"
 
-        if ip == "0.0.0.0":
-            action = "BLOCKED (Sinkhole)"
-        elif ip in ("216.239.38.120", "216.239.38.119", "204.79.197.220"):
-            action = "SAFESEARCH (Rewrite)"
-        elif resp.header.rcode == 3:
+        if domain in ("use-application-dns.net", "mask.icloud.com") and resp.header.rcode == 3:
             action = "DOH CANARY (NXDOMAIN)"
+        elif resp.header.rcode == 3 or ip == "0.0.0.0":
+            action = f"BLOCKED ({'0.0.0.0' if ip == '0.0.0.0' else 'NXDOMAIN'})"
+        elif "CNAME" in rtypes or ip in ("216.239.38.120", "216.239.38.119", "204.79.197.220", "52.142.124.215"):
+            action = "SAFESEARCH (CNAME)"
         else:
             action = f"RESOLVED ({ip[:13]})"
 

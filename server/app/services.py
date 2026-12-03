@@ -1,16 +1,22 @@
 """Nghiệp vụ dùng chung: tính quỹ thời gian, tuần tự hóa và ký chính sách, chuẩn hóa sự kiện."""
 
+import json
+import sys
 from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
 from typing import Optional
 
 from fastapi import HTTPException, Request
-from sqlalchemy import func, update
+from sqlalchemy import func, select, update
+from sqlalchemy.dialects.sqlite import insert
 from sqlalchemy.orm import Session
 
-from .categories import default_blocked_categories
+from .categories import CATEGORIES, default_blocked_categories
 from .daily_time import adjustment_minutes
-from .models import AgentDailyUsage, Child, ChildWindowLock, DeviceEvent, Policy, WebDailyUsage
-from .security import sign_payload
+from .models import AgentDailyUsage, Child, ChildWindowLock, DeviceEvent, DomainCategory, Policy, WebDailyUsage
+from .security import normalize_second_level_domain, sign_payload
+
+MAX_INLINE_CATEGORY_DOMAINS = 10000
 
 SLOTS_PER_DAY = 48
 SCHEDULE_LENGTH = 7 * SLOTS_PER_DAY
@@ -135,10 +141,68 @@ def iso(value: Optional[datetime]) -> Optional[str]:
     return value.isoformat() + "Z" if value else None
 
 
+def _find_blocklist_json() -> Optional[Path]:
+    root = Path(__file__).resolve().parents[2]
+    candidates = []
+    if getattr(sys, "frozen", False):
+        exe_dir = Path(sys.executable).resolve().parent
+        candidates.append(exe_dir / "blocklist.json")
+        if hasattr(sys, "_MEIPASS"):
+            candidates.append(Path(sys._MEIPASS) / "blocklist.json")
+    candidates += [root / "dns_proxy" / "blocklist.json", Path.cwd() / "dns_proxy" / "blocklist.json", Path.cwd() / "blocklist.json"]
+    return next((p for p in candidates if p.exists()), None)
+
+
+def seed_domain_categories(db: Session, blocklist_path: Optional[Path] = None) -> int:
+    """Nạp danh mục tên miền mặc định từ blocklist.json vào bảng domain_categories (không ghi đè bản ghi đã có)."""
+    path = blocklist_path or _find_blocklist_json()
+    if not path or not path.exists():
+        return 0
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return 0
+    rows = []
+    seen = set()
+    for category, domains in (data.get("categories") or {}).items():
+        if category not in CATEGORIES or not isinstance(domains, list):
+            continue
+        for raw in domains:
+            sld = normalize_second_level_domain(str(raw))
+            if not sld or sld in seen:
+                continue
+            seen.add(sld)
+            rows.append({"domain": sld, "category": category, "is_seed": True})
+    if not rows:
+        return 0
+    inserted = 0
+    for idx in range(0, len(rows), 500):
+        stmt = insert(DomainCategory).values(rows[idx:idx + 500]).on_conflict_do_nothing(
+            index_elements=[DomainCategory.domain]
+        )
+        inserted += db.execute(stmt).rowcount or 0
+    return inserted
+
+
+def category_blocked_domains_for(db: Session, blocked_categories_csv: str) -> list[str]:
+    cats = [c.strip() for c in (blocked_categories_csv or "").split(",") if c.strip() in CATEGORIES]
+    if not cats:
+        return []
+    rows = db.execute(select(DomainCategory.domain).where(DomainCategory.category.in_(cats))).scalars().all()
+    return sorted(set(rows))
+
+
+def blocklist_revision(db: Session) -> str:
+    count, max_id = db.query(func.count(DomainCategory.id), func.coalesce(func.max(DomainCategory.id), 0)).one()
+    return f"{count}:{max_id}"
+
+
 def policy_payload(db: Session, policy: Policy) -> dict:
     """Chính sách gửi cho client. Tuyệt đối không chứa mã PIN hay mã băm PIN."""
     day = datetime.now().date()
     lock = db.get(ChildWindowLock, policy.child_id)
+    cat_domains = category_blocked_domains_for(db, policy.blocked_categories or "")
+    deferred = len(cat_domains) > MAX_INLINE_CATEGORY_DOMAINS
     return {
         "id": policy.id,
         "child_id": policy.child_id,
@@ -148,8 +212,14 @@ def policy_payload(db: Session, policy: Policy) -> dict:
         "daily_quota_weekend_min": policy.daily_quota_weekend_min,
         "schedule_matrix": normalize_schedule(policy.schedule_matrix or "1" * SCHEDULE_LENGTH),
         "blocked_apps": policy.blocked_apps or "",
+        "allowed_apps": policy.allowed_apps or "",
         "blocked_domains": policy.blocked_domains or "",
+        "allowed_domains": policy.allowed_domains or "",
         "blocked_categories": policy.blocked_categories or "",
+        "safesearch_enabled": True if policy.safesearch_enabled is None else bool(policy.safesearch_enabled),
+        "category_blocked_domains": [] if deferred else cat_domains,
+        "category_domains_deferred": deferred,
+        "blocklist_version": blocklist_revision(db),
         "paused_until": iso(policy.paused_until) if is_paused(policy) else None,
         "adjustment_date": day.isoformat(),
         "adjustment_minutes": adjustment_minutes(db, policy.child_id, day),

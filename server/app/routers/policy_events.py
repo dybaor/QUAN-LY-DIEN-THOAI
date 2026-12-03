@@ -3,12 +3,12 @@ from typing import List, Optional, Union
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, Field, field_validator
-from sqlalchemy import update
+from sqlalchemy import func, update
 from sqlalchemy.dialects.sqlite import insert
 from sqlalchemy.orm import Session
 
 from .. import audit, config
-from ..categories import normalize_categories
+from ..categories import CATEGORIES, normalize_categories
 from ..daily_time import adjust_today
 from ..database import get_db
 from ..deps import (
@@ -16,11 +16,12 @@ from ..deps import (
 )
 from ..models import (
     AccessHistoryLog, AgentDailyUsage, AuditLog, Child, ChildWindowLock, DailyTimeAdjustment, DeviceEvent,
-    MonitoringSession, TimeRequest, WebDailyUsage,
+    DomainCategory, MonitoringSession, Policy, TimeRequest, WebDailyUsage,
 )
+from ..security import normalize_domain_list, normalize_second_level_domain, sanitize_event_subject
 from ..services import (
-    VIOLATION_TYPES, daily_usage_seconds, local_text, get_or_create_policy, normalize_event_type, normalize_schedule,
-    policy_payload, require_current_activity_generation, time_snapshot,
+    VIOLATION_TYPES, blocklist_revision, daily_usage_seconds, local_text, get_or_create_policy,
+    normalize_event_type, normalize_schedule, policy_payload, require_current_activity_generation, time_snapshot,
 )
 from ..websocket_manager import manager
 
@@ -42,8 +43,11 @@ class PolicyUpdateSchema(BaseModel):
     daily_quota_weekend_min: int = Field(ge=0, le=1440, description="Phút cuối tuần")
     schedule_matrix: Optional[str] = None
     blocked_apps: Optional[str] = None
+    allowed_apps: Optional[str] = None
     blocked_domains: Optional[str] = None
+    allowed_domains: Optional[str] = None
     blocked_categories: Optional[str] = None
+    safesearch_enabled: Optional[bool] = None
 
     @field_validator("schedule_matrix")
     @classmethod
@@ -54,6 +58,44 @@ class PolicyUpdateSchema(BaseModel):
     @classmethod
     def validate_categories(cls, value):
         return normalize_categories(value) if value is not None else value
+
+    @field_validator("blocked_domains", "allowed_domains")
+    @classmethod
+    def validate_domains(cls, value):
+        return normalize_domain_list(value) if value is not None else value
+
+
+class PolicyChildUpdateSchema(BaseModel):
+    daily_quota_weekday_min: Optional[int] = Field(default=None, ge=0, le=1440)
+    daily_quota_weekend_min: Optional[int] = Field(default=None, ge=0, le=1440)
+    schedule_matrix: Optional[str] = None
+    blocked_apps: Optional[str] = None
+    allowed_apps: Optional[str] = None
+    blocked_domains: Optional[str] = None
+    allowed_domains: Optional[str] = None
+    blocked_categories: Optional[str] = None
+    safesearch_enabled: Optional[bool] = None
+
+    @field_validator("schedule_matrix")
+    @classmethod
+    def validate_schedule_matrix(cls, value):
+        return normalize_schedule(value) if value is not None else value
+
+    @field_validator("blocked_categories")
+    @classmethod
+    def validate_categories(cls, value):
+        return normalize_categories(value) if value is not None else value
+
+    @field_validator("blocked_domains", "allowed_domains")
+    @classmethod
+    def validate_domains(cls, value):
+        return normalize_domain_list(value) if value is not None else value
+
+
+class DomainCategoryImportSchema(BaseModel):
+    category: str = Field(default="inappropriate", max_length=32)
+    domains: str = Field(..., min_length=1, description="Danh sách tên miền phân tách theo dòng hoặc dấu phẩy")
+    overwrite_category: bool = False
 
 
 class PauseSchema(BaseModel):
@@ -90,7 +132,8 @@ class MonitoringStopSchema(BaseModel):
 # 1. CHÍNH SÁCH
 # ==========================================
 POLICY_FIELDS = ("daily_quota_weekday_min", "daily_quota_weekend_min", "schedule_matrix",
-                 "blocked_apps", "blocked_domains", "blocked_categories")
+                 "blocked_apps", "allowed_apps", "blocked_domains", "allowed_domains", "blocked_categories",
+                 "safesearch_enabled")
 
 
 @router.get("/policy/{child_id}")
@@ -99,18 +142,17 @@ def get_child_policy(child_id: int, principal: Principal = Depends(require_paren
     return policy_payload(db, get_or_create_policy(db, child))
 
 
-@router.put("/policy/update")
-async def update_policy(req: PolicyUpdateSchema, request: Request, principal: Principal = Depends(require_parent),
-                        db: Session = Depends(get_db)):
-    """Cập nhật chính sách, tăng version, ghi audit log và báo Agent đồng bộ ngay."""
-    child = authorize_child(db, principal, req.child_id)
+async def _apply_policy_update(child: Child, data, request: Request, principal: Principal, db: Session) -> dict:
     policy = get_or_create_policy(db, child)
     before = {field: getattr(policy, field) for field in POLICY_FIELDS}
     before["schedule_matrix"] = normalize_schedule(before["schedule_matrix"] or "1" * 336)
-    policy.daily_quota_weekday_min = req.daily_quota_weekday_min
-    policy.daily_quota_weekend_min = req.daily_quota_weekend_min
-    for field in ("schedule_matrix", "blocked_apps", "blocked_domains", "blocked_categories"):
-        value = getattr(req, field)
+    if data.daily_quota_weekday_min is not None:
+        policy.daily_quota_weekday_min = data.daily_quota_weekday_min
+    if data.daily_quota_weekend_min is not None:
+        policy.daily_quota_weekend_min = data.daily_quota_weekend_min
+    for field in ("schedule_matrix", "blocked_apps", "allowed_apps", "blocked_domains", "allowed_domains",
+                  "blocked_categories", "safesearch_enabled"):
+        value = getattr(data, field)
         if value is not None:
             setattr(policy, field, value)
     after = {field: getattr(policy, field) for field in POLICY_FIELDS}
@@ -121,8 +163,101 @@ async def update_policy(req: PolicyUpdateSchema, request: Request, principal: Pr
         audit.record(db, principal, "policy_updated", child_id=child.id, ip=client_ip(request), old=old, new=new)
     db.commit()
     db.refresh(policy)
-    await manager.send_to_child_devices({"cmd": "sync_policy", "child_id": child.id, "version": policy.version}, child.id)
+    await manager.send_to_child_devices(
+        {"cmd": "sync_policy", "type": "policy_updated", "child_id": child.id, "version": policy.version}, child.id
+    )
     return {"status": "success", "policy_version": policy.version}
+
+
+@router.put("/policy/update")
+async def update_policy(req: PolicyUpdateSchema, request: Request, principal: Principal = Depends(require_parent),
+                        db: Session = Depends(get_db)):
+    """Cập nhật chính sách, tăng version, ghi audit log và báo Agent đồng bộ ngay."""
+    child = authorize_child(db, principal, req.child_id)
+    return await _apply_policy_update(child, req, request, principal, db)
+
+
+@router.put("/policy/{child_id}")
+async def update_child_policy_by_id(child_id: int, req: PolicyChildUpdateSchema, request: Request,
+                                    principal: Principal = Depends(require_parent), db: Session = Depends(get_db)):
+    """Cập nhật chính sách theo child_id trong URL."""
+    child = authorize_child(db, principal, child_id)
+    return await _apply_policy_update(child, req, request, principal, db)
+
+
+@router.get("/api/domain-categories")
+def get_domain_categories_summary(principal: Principal = Depends(require_parent), db: Session = Depends(get_db)):
+    rows = db.query(DomainCategory.category, func.count(DomainCategory.id)).group_by(DomainCategory.category).all()
+    counts = {key: 0 for key in CATEGORIES}
+    for cat, count in rows:
+        counts[cat] = count
+    return {"counts": counts, "total": sum(counts.values()), "blocklist_version": blocklist_revision(db)}
+
+
+@router.post("/api/domain-categories/import")
+async def import_domain_categories(req: DomainCategoryImportSchema, request: Request,
+                                   principal: Principal = Depends(require_parent), db: Session = Depends(get_db)):
+    """Nạp danh sách tên miền vào bảng domain_categories (mặc định nhóm inappropriate) và đẩy cập nhật tới Agent."""
+    category = (req.category or "").strip()
+    if category == "uncategorized":
+        category = "unclassified"
+    if category not in CATEGORIES:
+        raise HTTPException(status_code=422, detail=f"Nhóm nội dung không hợp lệ: {req.category}")
+
+    import re as _re
+    rows = []
+    invalid = []
+    seen = set()
+    for token in _re.split(r"[\s,;]+", req.domains.strip()):
+        if not token or token.startswith("#"):
+            continue
+        sld = normalize_second_level_domain(token)
+        if not sld:
+            invalid.append(token)
+            continue
+        if sld not in seen:
+            seen.add(sld)
+            rows.append({"domain": sld, "category": category, "is_seed": False})
+
+    if not rows:
+        raise HTTPException(status_code=422, detail="Không có tên miền hợp lệ nào để nạp.")
+
+    affected = 0
+    for idx in range(0, len(rows), 500):
+        chunk = rows[idx:idx + 500]
+        stmt = insert(DomainCategory).values(chunk)
+        if req.overwrite_category:
+            stmt = stmt.on_conflict_do_update(
+                index_elements=[DomainCategory.domain],
+                set_={"category": stmt.excluded.category, "is_seed": False},
+            )
+        else:
+            stmt = stmt.on_conflict_do_nothing(index_elements=[DomainCategory.domain])
+        affected += db.execute(stmt).rowcount or 0
+
+    notified_children = []
+    if affected:
+        for policy in db.query(Policy).all():
+            cats = {c.strip() for c in (policy.blocked_categories or "").split(",") if c.strip()}
+            if category in cats:
+                policy.version += 1
+                policy.updated_at = datetime.utcnow()
+                notified_children.append((policy.child_id, policy.version))
+        audit.record(db, principal, "domain_categories_imported", ip=client_ip(request),
+                     new={"category": category, "imported": affected, "submitted": len(rows)})
+    db.commit()
+    for cid, ver in notified_children:
+        await manager.send_to_child_devices(
+            {"cmd": "sync_policy", "type": "policy_updated", "child_id": cid, "version": ver}, cid
+        )
+    return {
+        "status": "success",
+        "category": category,
+        "submitted": len(rows),
+        "imported": affected,
+        "invalid_count": len(invalid),
+        "blocklist_version": blocklist_revision(db),
+    }
 
 
 @router.post("/policy/deduct-time")
@@ -290,11 +425,12 @@ async def ingest_events(db: Session, principal: Principal, items: List[EventCrea
             rejected += 1
             continue
         ts = item.ts if item.ts.tzinfo is None else datetime.utcfromtimestamp(item.ts.timestamp())
-        if add_event(db, principal.child_id, device_id, event_type, item.subject, item.policy_id,
+        subject = sanitize_event_subject(event_type, item.subject)
+        if add_event(db, principal.child_id, device_id, event_type, subject, item.policy_id,
                      item.duration_sec, item.idempotency_key, ts):
             accepted += 1
             if event_type in VIOLATION_TYPES or event_type == "quota_warning":
-                alerts.append({"type": event_type, "subject": item.subject})
+                alerts.append({"type": event_type, "subject": subject})
         else:
             duplicates += 1
     db.commit()

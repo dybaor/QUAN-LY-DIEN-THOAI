@@ -714,3 +714,73 @@ test('a blocked search produces one block record, not two', async () => {
     app.run("triggerViolationAlert('phim sex', 'keyword'); logAccess('phim sex', 'Tìm kiếm', 'blocked');");
     assert.deepEqual(calls, ['/api/child/access-log']);
 });
+
+test('child allowlist overrides blocked domains and parent form sends safesearch + allowed_domains', async () => {
+    const childApp = runtime(childScript, childHtml);
+    childApp.run("currentPolicy = { blocked_domains: 'example.org', category_blocked_domains: ['badsite.com'], allowed_domains: 'badsite.com' };");
+    assert.equal(childApp.run("isDomainBlocked('example.org')"), true);
+    assert.equal(childApp.run("isDomainBlocked('www.badsite.com')"), false);
+
+    const parentApp = parent();
+    parentApp.run("renderContentFilters();");
+    parentApp.nodes.get('allowedDomainsInput').value = 'wikipedia.org';
+    parentApp.nodes.get('safesearchEnabledInput').checked = false;
+    const sent = [];
+    parentApp.context.fetch = async (url, options = {}) => {
+        if (options.method === 'PUT') sent.push(JSON.parse(options.body));
+        return { ok: true, json: async () => policy(sent[0]?.schedule_matrix) };
+    };
+    await parentApp.run('saveScheduleMatrixOnly()');
+    assert.equal(sent.length, 1);
+    assert.equal(sent[0].allowed_domains, 'wikipedia.org');
+    assert.equal(sent[0].safesearch_enabled, false);
+    assert.equal(sent[0].allowed_apps, '[]');
+});
+
+test('parent can add an exception app to allowed_apps and save it', async () => {
+    const parentApp = parent();
+    parentApp.run("renderBlockedAppsTable();");
+    parentApp.nodes.get('appRuleTypeInput').value = 'allow';
+    parentApp.nodes.get('appNameInput').value = 'Visual Studio Code';
+    parentApp.nodes.get('appHashInput').value = 'b'.repeat(64);
+    parentApp.run('addBlockedApp();');
+    assert.equal(parentApp.run('allowedAppsList.length'), 1);
+    assert.equal(parentApp.run('blockedAppsList.length'), 0);
+
+    const sent = [];
+    parentApp.context.fetch = async (url, options = {}) => {
+        if (options.method === 'PUT') sent.push(JSON.parse(options.body));
+        return { ok: true, json: async () => policy(sent[0]?.schedule_matrix) };
+    };
+    await parentApp.run('saveScheduleMatrixOnly()');
+    const parsedAllowed = JSON.parse(sent[0].allowed_apps);
+    assert.equal(parsedAllowed.length, 1);
+    assert.equal(parsedAllowed[0].name, 'Visual Studio Code');
+    assert.equal(parsedAllowed[0].hash, 'b'.repeat(64));
+});
+
+test('mobile bottom-sheet backdrop and dashboard KPI ring update cleanly', async () => {
+    const app = parent();
+    app.run('toggleQuickActionsMenu()');
+    assert.equal(app.nodes.get('quickActionsMenu').classList.contains('hidden'), false);
+    assert.equal(app.nodes.get('quickActionsBackdrop').classList.contains('hidden'), false);
+    app.run('toggleQuickActionsMenu(true)');
+    assert.equal(app.nodes.get('quickActionsMenu').classList.contains('hidden'), true);
+    assert.equal(app.nodes.get('quickActionsBackdrop').classList.contains('hidden'), true);
+
+    app.context.fetch = async (url) => {
+        if (String(url).startsWith('/dashboard-stats/')) {
+            return {
+                ok: true,
+                json: async () => ({
+                    today_minutes: 30, quota_minutes: 120, remaining_seconds: 5400,
+                    weekly_labels: ['T2'], weekly_usage: [30],
+                }),
+            };
+        }
+        return { ok: true, json: async () => ({}) };
+    };
+    await app.run('loadDashboardStats()');
+    assert.equal(app.nodes.get('kpiRemainMin').innerText, '90 phút');
+    assert.equal(app.nodes.get('usageRingLabel').innerText, '25%');
+});

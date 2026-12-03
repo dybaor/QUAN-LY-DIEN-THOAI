@@ -19,7 +19,7 @@ from app.database import Base, SessionLocal, engine, run_migrations
 from app.models import Policy, RevokedToken
 from app.routers import auth, child_portal, commands, enroll, policy_events, reports, requests as time_requests
 from app.security import encrypt_text, hash_secret
-from app.services import LEGACY_EVENT_TYPES
+from app.services import LEGACY_EVENT_TYPES, seed_domain_categories
 
 
 def prepare_database():
@@ -37,6 +37,7 @@ def prepare_database():
                 db.execute(text(f"UPDATE {table} SET {column} = :v WHERE id = :i"), {"v": encrypt_text(value), "i": row_id})
         for legacy, standard in LEGACY_EVENT_TYPES.items():
             db.execute(text("UPDATE device_events SET type = :new WHERE type = :old"), {"new": standard, "old": legacy})
+        seed_domain_categories(db)
         db.commit()
 
 

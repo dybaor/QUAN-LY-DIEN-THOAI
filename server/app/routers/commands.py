@@ -19,7 +19,8 @@ from ..deps import (
     Principal, authorize_child, client_ip, owned_child_ids, require_device, require_parent, websocket_principal,
 )
 from ..models import ROLE_ADMIN, ROLE_CHILD, ROLE_DEVICE, ROLE_PARENT, AgentDailyUsage, ChildWindowLock, Device, Policy
-from ..services import get_or_create_policy, require_current_activity_generation, signed_policy
+from ..security import sign_payload
+from ..services import blocklist_revision, category_blocked_domains_for, get_or_create_policy, require_current_activity_generation, signed_policy
 from ..websocket_manager import manager
 from .policy_events import add_event
 
@@ -180,6 +181,21 @@ def get_signed_policy(principal: Principal = Depends(require_device), db: Sessio
     device = db.get(Device, principal.device_id)
     policy = get_or_create_policy(db, device.child)
     return signed_policy(db, policy, device.id, device.policy_key)
+
+
+@router.get("/agent/blocklist")
+def get_signed_blocklist(principal: Principal = Depends(require_device), db: Session = Depends(get_db)):
+    """Endpoint đồng bộ danh sách tên miền theo nhóm bị chặn kèm chữ ký HMAC (hỗ trợ danh sách lớn)."""
+    device = db.get(Device, principal.device_id)
+    policy = get_or_create_policy(db, device.child)
+    payload = {
+        "device_id": device.id,
+        "child_id": policy.child_id,
+        "blocklist_version": blocklist_revision(db),
+        "blocked_categories": policy.blocked_categories or "",
+        "category_blocked_domains": category_blocked_domains_for(db, policy.blocked_categories or ""),
+    }
+    return {"blocklist": payload, "signature": sign_payload(device.policy_key, payload), "algorithm": "HMAC-SHA256"}
 
 
 # ---------- 2. WebSocket ----------

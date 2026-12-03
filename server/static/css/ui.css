@@ -52,6 +52,7 @@ button:focus-visible, a:focus-visible, summary:focus-visible, input:focus-visibl
     padding-bottom: 18px;
 }
 
+.parent-app > header .text-teal-100,
 .parent-app > header .text-teal-200 {
     color: var(--ui-muted);
 }
@@ -79,6 +80,32 @@ button:focus-visible, a:focus-visible, summary:focus-visible, input:focus-visibl
 .parent-app > header [class*="bg-teal-800/"] {
     background: #f0f6f2;
     border-color: var(--ui-line);
+    color: var(--ui-ink);
+}
+
+.parent-app > header #childSelector {
+    background: #f0f6f2;
+    color: var(--ui-ink);
+    border: 1px solid #c5d6cc;
+    min-height: 36px;
+}
+
+.parent-app > header #childSelector option {
+    background: #fff;
+    color: var(--ui-ink);
+}
+
+.parent-app > header #btnLogout,
+.parent-app > header button[onclick="openAddChildModal()"] {
+    background: #f4f7f5;
+    color: var(--ui-ink);
+    border-color: #c5d6cc;
+    min-height: 36px;
+}
+
+.parent-app > header #btnLogout:hover,
+.parent-app > header button[onclick="openAddChildModal()"]:hover {
+    background: #e5eee8;
 }
 
 .parent-app main {
@@ -123,6 +150,7 @@ button:focus-visible, a:focus-visible, summary:focus-visible, input:focus-visibl
 
 .parent-app main [class*="bg-white"][class*="border-slate"] {
     border-color: var(--ui-line);
+    box-shadow: 0 1px 2px rgba(18, 40, 32, 0.04), 0 10px 26px -14px rgba(18, 40, 32, 0.09);
 }
 
 .parent-app .section-nav {
@@ -130,21 +158,27 @@ button:focus-visible, a:focus-visible, summary:focus-visible, input:focus-visibl
     flex-wrap: wrap;
     gap: 8px;
     margin: 8px 0 24px;
-    padding-bottom: 18px;
+    padding-bottom: 14px;
     border-bottom: 1px solid var(--ui-line);
 }
 
 .section-nav a {
-    padding: 10px 17px;
+    padding: 9px 15px;
     color: #4b6359;
-    font-size: 14px;
+    font-size: 13px;
     font-weight: 600;
-    border-radius: 10px;
+    border-radius: 9999px;
     text-decoration: none;
+    transition: background-color 0.16s ease, color 0.16s ease, transform 0.12s ease;
 }
 
 .section-nav a:hover {
     background: #e8eeea;
+}
+
+.section-nav a.is-active {
+    background: #0f766e;
+    color: #fff;
 }
 
 .parent-app main > .grid {
@@ -166,9 +200,96 @@ button:focus-visible, a:focus-visible, summary:focus-visible, input:focus-visibl
 }
 
 .parent-app .usage-card {
-    background: #e9f2eb;
-    border-color: #d0e2d5;
-    padding: 28px;
+    background: linear-gradient(155deg, #ebf4ed 0%, #e1efe5 100%);
+    border-color: #c8decb;
+    padding: 26px;
+}
+
+.usage-hero-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+}
+
+.usage-ring-wrap {
+    position: relative;
+    width: 84px;
+    height: 84px;
+    flex-shrink: 0;
+    display: grid;
+    place-items: center;
+}
+
+.usage-ring-svg {
+    width: 84px;
+    height: 84px;
+    transform: rotate(-90deg);
+}
+
+.usage-ring-bg {
+    fill: none;
+    stroke: rgba(20, 94, 77, 0.14);
+    stroke-width: 7;
+}
+
+.usage-ring-arc {
+    fill: none;
+    stroke: #0f766e;
+    stroke-width: 7;
+    stroke-linecap: round;
+    transition: stroke-dashoffset 450ms ease-out, stroke 200ms ease;
+}
+
+.usage-card[data-level="low"] .usage-ring-arc { stroke: #b45309; }
+.usage-card[data-level="empty"] .usage-ring-arc { stroke: #b91c1c; }
+
+.usage-ring-label {
+    position: absolute;
+    font-size: 14px;
+    font-weight: 800;
+    color: #145e4d;
+    font-variant-numeric: tabular-nums;
+}
+
+.usage-card[data-level="low"] .usage-ring-label { color: #92400e; }
+.usage-card[data-level="empty"] .usage-ring-label { color: #991b1b; }
+
+.kpi-glance-strip {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 10px;
+}
+
+.kpi-pill {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    background: #fff;
+    border: 1px solid var(--ui-line);
+    border-radius: 14px;
+    padding: 10px 14px;
+    text-decoration: none;
+    transition: transform 0.14s ease, border-color 0.16s ease, background-color 0.16s ease;
+}
+
+.kpi-pill:hover {
+    border-color: #8cbba6;
+    background: #f9fcfa;
+    transform: translateY(-1px);
+}
+
+.kpi-pill-label {
+    font-size: 11px;
+    color: #5b7168;
+    font-weight: 600;
+}
+
+.kpi-pill-val {
+    font-size: 16px;
+    font-weight: 800;
+    color: #145e4d;
+    font-variant-numeric: tabular-nums;
 }
 
 .usage-card .remaining-value {
@@ -957,39 +1078,100 @@ button:focus-visible, a:focus-visible, summary:focus-visible, input:focus-visibl
 
 }
 
+@media (hover: none), (max-width: 767px) {
+    .monitor-card[data-state="live"] #screenLiveControls {
+        opacity: 1 !important;
+    }
+
+    .slot-cell {
+        width: 26px;
+        height: 30px;
+    }
+}
+
 @media (max-width: 767px) {
     html {
-        scroll-padding-top: 90px;
+        scroll-padding-top: 120px;
+    }
+
+    body.parent-app {
+        overflow-x: hidden;
     }
 
     .parent-app main {
-        padding-top: 20px;
+        padding: 14px 12px 90px;
     }
 
     .parent-app > header > div {
-        padding: 12px 16px;
+        padding: 10px 12px;
         gap: 8px;
+        flex-wrap: wrap;
     }
 
     .parent-app > header > div > div:first-child > div:first-child {
-        display: none;
+        width: 34px;
+        height: 34px;
+        font-size: 16px;
+        border-radius: 10px;
     }
 
     .parent-app > header > div > div:first-child .text-lg {
-        font-size: 13px;
+        font-size: 15px;
+    }
+
+    .parent-app > header .header-controls {
+        width: 100%;
+        justify-content: flex-start;
+        gap: 6px;
+    }
+
+    .parent-app > header #wsStatusText {
+        display: none !important;
+    }
+
+    .parent-app > header .ws-pill {
+        padding: 7px 8px;
+    }
+
+    .parent-app > header #childSelector {
+        max-width: 120px;
     }
 
     .parent-app > header [id="btnQuickActions"] {
-        padding: 8px 10px;
-        font-size: 11px;
+        padding: 7px 12px;
+        font-size: 12px;
+        min-height: 38px;
     }
 
-    .parent-app > header [class*="bg-teal-800/"] {
-        display: none;
+    .parent-app #quickActionsMenu {
+        position: fixed;
+        inset: auto 0 0 0;
+        width: 100%;
+        max-height: 82dvh;
+        overflow-y: auto;
+        margin: 0;
+        border-radius: 24px 24px 0 0;
+        padding: 12px 14px calc(18px + env(safe-area-inset-bottom, 0px));
+        box-shadow: 0 -16px 40px rgba(15, 23, 42, 0.24);
+        border-bottom: 0;
+        animation: sheetSlideUp 0.22s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    }
+
+    .parent-app #quickActionsMenu .sheet-handle {
+        display: block;
+    }
+
+    .parent-app #quickActionsMenu button {
+        min-height: 46px;
     }
 
     .parent-app h1 {
-        font-size: 21px;
+        font-size: 20px;
+    }
+
+    .kpi-glance-strip {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 8px;
     }
 
     .parent-app main > section:first-child > div {
@@ -1013,21 +1195,40 @@ button:focus-visible, a:focus-visible, summary:focus-visible, input:focus-visibl
     .parent-app #rightDashboardCol {
         display: flex;
         flex-direction: column;
-        gap: 20px;
+        gap: 18px;
     }
 
     .parent-app #rightDashboardCol > * {
         width: 100%;
     }
 
-    .section-nav a {
-        font-size: 12px;
-        padding: 8px 10px;
+    .parent-app .section-nav {
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        -webkit-overflow-scrolling: touch;
+        scrollbar-width: none;
+        scroll-snap-type: x proximity;
+        gap: 6px;
+        margin: 4px -4px 16px;
+        padding: 6px 4px 10px;
     }
 
-    .parent-app .section-nav {
-        gap: 3px;
-        margin-bottom: 18px;
+    .parent-app .section-nav::-webkit-scrollbar {
+        display: none;
+    }
+
+    .section-nav a {
+        font-size: 12px;
+        padding: 8px 13px;
+        white-space: nowrap;
+        flex-shrink: 0;
+        scroll-snap-align: start;
+        background: #fff;
+        border: 1px solid var(--ui-line);
+    }
+
+    .section-nav a.is-active {
+        border-color: #0f766e;
     }
 
     .parent-app #overview {
@@ -1036,19 +1237,45 @@ button:focus-visible, a:focus-visible, summary:focus-visible, input:focus-visibl
 
     .parent-app #overview > div {
         min-height: auto;
-        padding: 22px;
+        padding: 18px;
     }
 
-    .parent-app #schedule {
-        padding: 20px;
+    .usage-ring-wrap, .usage-ring-svg {
+        width: 72px;
+        height: 72px;
+    }
+
+    .parent-app #schedule,
+    .parent-app #apps,
+    .parent-app #reports,
+    .parent-app #audit {
+        padding: 16px;
+    }
+
+    .parent-app #activity > div {
+        padding: 16px;
+    }
+
+    .quota-fields {
+        grid-template-columns: 1fr;
+        gap: 12px;
     }
 
     .range-fields {
         grid-template-columns: 1fr 1fr;
     }
 
-    .quota-fields {
-        gap: 10px;
+    .range-fields button[type="submit"] {
+        grid-column: 1 / -1;
+        width: 100%;
+    }
+
+    .schedule-toolbar {
+        flex-wrap: wrap;
+    }
+
+    .preset-picker {
+        max-width: none;
     }
 
     .input-unit {
@@ -1066,36 +1293,41 @@ button:focus-visible, a:focus-visible, summary:focus-visible, input:focus-visibl
     }
 
     .parent-app .monitor-card {
-        padding: 20px;
+        padding: 16px;
     }
 
     .child-app .glass-header {
-        position: static;
-        padding: 20px;
+        position: sticky;
+        top: 0;
+        padding: 10px 14px;
     }
 
     .child-app .glass-header > div {
-        align-items: start;
-        gap: 18px;
+        align-items: stretch;
+        gap: 10px;
     }
 
     .child-app .glass-header > div > div:last-child {
         justify-content: space-between;
-        gap: 12px;
+        gap: 8px;
     }
 
     .child-app .child-time {
-        flex: 1;
-        min-width: 150px;
-        padding: 12px;
+        flex: 1 1 100%;
+        min-width: 0;
+        padding: 10px 12px;
     }
 
     .child-app .glass-header h1 {
-        font-size: 16px;
+        font-size: 15px;
     }
 
     .child-app main {
-        padding: 20px 20px 80px;
+        padding: 14px 14px 88px;
+    }
+
+    .child-app .child-discovery {
+        padding: 16px !important;
     }
 
     .child-app .app-grid {
@@ -1128,7 +1360,7 @@ button:focus-visible, a:focus-visible, summary:focus-visible, input:focus-visibl
     }
 
     .child-app .lock-card {
-        padding: 24px;
+        padding: 22px;
     }
 
     .child-app .browser-toolbar {
@@ -1146,22 +1378,35 @@ button:focus-visible, a:focus-visible, summary:focus-visible, input:focus-visibl
     }
 
     .child-app #screenShareIndicator {
-        bottom: 85px;
-        left: 16px;
-        max-width: calc(100vw - 32px);
+        bottom: 78px;
+        left: 12px;
+        max-width: calc(100vw - 24px);
     }
 
     .child-app #floatingChatBtn, .parent-app #floatingChatBtn {
-        bottom: 18px;
-        right: 18px;
+        bottom: 14px;
+        right: 14px;
         font-size: 12px;
-        padding: 12px 16px;
+        padding: 10px 14px;
+        height: 42px;
+    }
+
+    .ogk-chat {
+        inset: auto 10px 66px 10px;
+        width: auto;
+        max-width: none;
+        height: min(460px, calc(100dvh - 88px));
+        max-height: calc(100dvh - 88px);
     }
 
     .parent-app .toast-msg {
-        max-width: calc(100vw - 32px);
+        max-width: calc(100vw - 24px);
     }
+}
 
+@keyframes sheetSlideUp {
+    from { transform: translateY(100%); opacity: 0.5; }
+    to { transform: translateY(0); opacity: 1; }
 }
 
 @media (prefers-reduced-motion: reduce) {

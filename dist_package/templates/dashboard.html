@@ -7,7 +7,7 @@
     <script src="https://cdn.tailwindcss.com"></script>
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
     <script src="/static/js/app.js"></script>
-    <link rel="stylesheet" href="/static/css/ui.css?v=timeline">
+    <link rel="stylesheet" href="/static/css/ui.css?v=mobile3">
     <script src="/static/js/time-timeline.js"></script>
     <style>
         .slot-cell {
@@ -133,39 +133,41 @@
                     <div class="text-[11px] md:text-xs text-teal-200 hidden sm:block">Cùng con xây dựng thói quen sử dụng thiết bị</div>
                 </div>
             </div>
-            <div class="flex items-center space-x-3 sm:space-x-4">
-                <div class="flex items-center space-x-2 bg-teal-800/80 px-2.5 py-1.5 rounded-lg border border-teal-600/50 text-xs">
-                    <span id="wsIndicator" class="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse"></span>
-                    <span id="wsStatusText" class="font-medium text-emerald-100 hidden sm:inline">Đang kết nối...</span>
+            <div class="header-controls flex flex-wrap items-center gap-2 sm:gap-3">
+                <div class="ws-pill flex items-center space-x-2 bg-teal-800/80 px-2.5 py-1.5 rounded-lg border border-teal-600/50 text-xs">
+                    <span id="wsIndicator" class="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse flex-shrink-0"></span>
+                    <span id="wsStatusText" class="font-medium hidden sm:inline whitespace-nowrap">Đang kết nối...</span>
                 </div>
 
                 <label class="flex items-center space-x-1.5 text-xs" for="childSelector">
-                    <span class="hidden md:inline text-teal-100">Hồ sơ</span>
+                    <span class="hidden md:inline text-slate-600 font-semibold">Hồ sơ</span>
                     <select id="childSelector" onchange="switchChild(Number(this.value))"
-                        class="bg-teal-800 border border-teal-600/60 rounded-lg px-2 py-1.5 text-white text-xs font-semibold"></select>
+                        class="bg-teal-800 border border-teal-600/60 rounded-lg px-2.5 py-1.5 text-slate-800 text-xs font-semibold"></select>
                 </label>
                 <button type="button" onclick="openAddChildModal()" title="Thêm hồ sơ trẻ"
-                    class="bg-white/10 hover:bg-white/20 border border-teal-500/50 rounded-lg px-2 py-1.5 text-xs font-bold">＋</button>
+                    class="bg-white/10 hover:bg-white/20 border border-teal-500/50 rounded-lg px-2.5 py-1.5 text-xs font-bold whitespace-nowrap flex-shrink-0">＋</button>
                 <button type="button" id="btnLogout" onclick="logoutParent()" title="Đăng xuất"
-                    class="bg-white/10 hover:bg-white/20 border border-teal-500/50 rounded-lg px-2.5 py-1.5 text-xs font-bold">Đăng xuất</button>
+                    class="bg-white/10 hover:bg-white/20 border border-teal-500/50 rounded-lg px-2.5 py-1.5 text-xs font-bold whitespace-nowrap flex-shrink-0">Đăng xuất</button>
 
-                <!-- NÚT ĐA NHIỆM THÔNG MINH (MULTI-ACTION FLOATING BUTTON / MENU) -->
-                <div class="relative">
+                <!-- NÚT ĐA NHIỆM THÔNG MINH (MULTI-ACTION FLOATING BUTTON / MOBILE BOTTOM SHEET) -->
+                <div class="relative ml-auto sm:ml-0">
                     <button 
                         id="btnQuickActions" 
                         onclick="toggleQuickActionsMenu()" 
                         class="bg-white/10 hover:bg-white/20 active:scale-95 text-white font-bold px-3 py-1.5 sm:px-4 sm:py-2 rounded-xl text-xs sm:text-sm border border-teal-500/50 shadow-md flex items-center space-x-1.5 transition whitespace-nowrap"
                     >
                         <span>⚙</span>
-                        <span>Quản lý & Điều khiển</span>
+                        <span><span class="hidden sm:inline">Quản lý &amp; </span>Điều khiển</span>
                         <span class="text-xs">▾</span>
                     </button>
 
+                    <div id="quickActionsBackdrop" onclick="toggleQuickActionsMenu()" class="hidden fixed inset-0 bg-slate-900/40 backdrop-blur-[2px] z-[99990] md:hidden"></div>
                     <!-- ACTION DRAWER / DROPDOWN MENU -->
                     <div 
                         id="quickActionsMenu" 
                         class="hidden absolute right-0 mt-2 w-72 bg-white rounded-2xl shadow-2xl border border-slate-200 p-2 z-[99999] text-slate-800 animate-dropdown"
                     >
+                        <div class="sheet-handle hidden w-10 h-1.5 rounded-full bg-slate-300 mx-auto mb-2"></div>
                         <div class="px-3 py-2 border-b border-slate-100 flex items-center justify-between">
                             <span class="text-xs font-black uppercase tracking-wider text-slate-400">Điều khiển tức thì</span>
                             <span class="text-[10px] bg-teal-50 text-teal-700 font-bold px-2 py-0.5 rounded-full">&lt; 1s Realtime</span>
@@ -268,8 +270,27 @@
             </div>
         </section>
 
+        <section class="kpi-glance-strip" aria-label="Tóm tắt nhanh">
+            <a href="#overview" class="kpi-pill">
+                <span class="kpi-pill-label">⏳ Còn hôm nay</span>
+                <span class="kpi-pill-val" id="kpiRemainMin">--</span>
+            </a>
+            <a href="#reports" class="kpi-pill">
+                <span class="kpi-pill-label">🛡️ Đã chặn (7N)</span>
+                <span class="kpi-pill-val" id="kpiBlockedTotal">0</span>
+            </a>
+            <a href="#overview" class="kpi-pill">
+                <span class="kpi-pill-label">🙋 Yêu cầu giờ</span>
+                <span class="kpi-pill-val" id="kpiPendingReqs">0</span>
+            </a>
+            <a href="#device" class="kpi-pill">
+                <span class="kpi-pill-label">📋 Chính sách</span>
+                <span class="kpi-pill-val" id="kpiPolicyVer">v1</span>
+            </a>
+        </section>
+
         <nav class="section-nav" aria-label="Điều hướng quản lý">
-            <a href="#overview">Tổng quan</a><a href="#schedule">Thời gian biểu</a>
+            <a href="#overview" class="is-active">Tổng quan</a><a href="#schedule">Thời gian biểu</a>
             <a href="#apps">Ứng dụng & Web</a><a href="#reports">Báo cáo</a><a href="#activity">Hoạt động</a><a href="#audit">Nhật ký thay đổi</a><a href="#device">Thiết bị</a><a href="#settings">Cài đặt</a>
         </nav>
 
@@ -287,8 +308,19 @@
                         <span class="text-xs font-bold uppercase tracking-wider text-slate-400">Thời gian còn lại hôm nay</span>
                         <span class="text-xs bg-slate-100 text-slate-600 px-2 py-0.5 rounded-md font-semibold" id="quotaTodayType">Hôm nay</span>
                     </div>
-                    <div class="remaining-value" id="remainingTimeText" aria-live="polite">Đang tải…</div>
-                    <div class="usage-caption" id="todayUsageText">Đang tải thời lượng sử dụng</div>
+                    <div class="usage-hero-row">
+                        <div class="min-w-0">
+                            <div class="remaining-value" id="remainingTimeText" aria-live="polite">Đang tải…</div>
+                            <div class="usage-caption" id="todayUsageText">Đang tải thời lượng sử dụng</div>
+                        </div>
+                        <div class="usage-ring-wrap" aria-hidden="true">
+                            <svg class="usage-ring-svg" viewBox="0 0 84 84">
+                                <circle class="usage-ring-bg" cx="42" cy="42" r="34"></circle>
+                                <circle id="usageRingArc" class="usage-ring-arc" cx="42" cy="42" r="34" stroke-dasharray="213.63" stroke-dashoffset="213.63"></circle>
+                            </svg>
+                            <span id="usageRingLabel" class="usage-ring-label">0%</span>
+                        </div>
+                    </div>
                 </div>
                 <div class="mt-4">
                     <div class="w-full bg-slate-100 h-3 rounded-full overflow-hidden">
@@ -307,7 +339,7 @@
                         <span class="font-bold text-slate-600 uppercase tracking-wide">Giảm thời gian còn lại</span>
                         <span class="text-rose-500 font-semibold text-[11px]" id="deductFeedbackText"></span>
                     </div>
-                    <div class="flex items-center gap-2">
+                    <div class="flex flex-wrap items-center gap-2">
                         <button onclick="deductTime(15)" class="flex-1 bg-amber-50 hover:bg-amber-100 active:scale-95 text-amber-700 border border-amber-300 font-bold py-1.5 px-2 rounded-lg text-xs transition flex items-center justify-center space-x-1 shadow-sm">
                             <span>⏱️ -15p</span>
                         </button>
@@ -457,6 +489,13 @@
                         Mã SHA-256
                         <input id="appHashInput" type="text" maxlength="64" placeholder="Tự điền khi chọn file .exe">
                     </label>
+                    <label for="appRuleTypeInput">
+                        Quy tắc
+                        <select id="appRuleTypeInput" class="px-2 py-2 border border-slate-300 rounded-xl text-xs bg-white">
+                            <option value="block" selected>Chặn (Block)</option>
+                            <option value="allow">Cho phép ngoại lệ (Allow)</option>
+                        </select>
+                    </label>
                     <button type="button" class="secondary-button" onclick="addBlockedApp()">Thêm ứng dụng</button>
                 </fieldset>
             </details>
@@ -475,14 +514,25 @@
                 </table>
             </div>
             <fieldset id="contentFilterFields" class="space-y-3" disabled>
-                <legend class="text-sm font-bold text-slate-800">Lọc trang web theo nhóm nội dung (DNS)</legend>
+                <legend class="text-sm font-bold text-slate-800">Lọc trang web theo nhóm nội dung (DNS) & SafeSearch</legend>
                 <p class="field-help">Mặc định theo độ tuổi (6–11 tuổi: chặn mạng xã hội, trò chơi và nội dung không phù hợp). Tên miền chưa phân loại vẫn được ghi nhận để ba mẹ xem.</p>
-                <div id="categoryChecklist" class="grid grid-cols-2 sm:grid-cols-3 gap-2 text-xs"></div>
-                <label for="blockedDomainsInput" class="block text-xs font-bold text-slate-600">
-                    Tên miền chặn thêm (mỗi dòng một tên miền, chặn cả tên miền con)
-                    <textarea id="blockedDomainsInput" rows="3" oninput="markScheduleDirty()" placeholder="vi-du-game.com"
-                        class="mt-1 w-full px-3 py-2 border border-slate-300 rounded-xl font-mono text-xs"></textarea>
+                <label for="safesearchEnabledInput" class="flex items-center gap-2 text-xs font-bold text-slate-700 bg-emerald-50/70 border border-emerald-200 rounded-xl px-3 py-2">
+                    <input type="checkbox" id="safesearchEnabledInput" checked onchange="markScheduleDirty()">
+                    <span>Bật SafeSearch (cưỡng chế tìm kiếm an toàn Google, Bing, DuckDuckGo, YouTube)</span>
                 </label>
+                <div id="categoryChecklist" class="grid grid-cols-2 sm:grid-cols-3 gap-2 text-xs"></div>
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+                    <label for="blockedDomainsInput" class="block text-xs font-bold text-slate-600">
+                        Tên miền chặn thêm (mỗi dòng một tên miền, chặn cả tên miền con)
+                        <textarea id="blockedDomainsInput" rows="3" oninput="markScheduleDirty()" placeholder="vi-du-game.com"
+                            class="mt-1 w-full px-3 py-2 border border-slate-300 rounded-xl font-mono text-xs"></textarea>
+                    </label>
+                    <label for="allowedDomainsInput" class="block text-xs font-bold text-slate-600">
+                        Tên miền cho phép ngoại lệ (luôn ưu tiên cho phép, không bị chặn)
+                        <textarea id="allowedDomainsInput" rows="3" oninput="markScheduleDirty()" placeholder="wikipedia.org"
+                            class="mt-1 w-full px-3 py-2 border border-slate-300 rounded-xl font-mono text-xs"></textarea>
+                    </label>
+                </div>
             </fieldset>
             <button type="button" class="primary-button" onclick="applyAllPolicies()">Lưu chính sách</button>
         </section>
@@ -501,19 +551,23 @@
             </div>
             <div id="reportCounters" class="grid grid-cols-2 sm:grid-cols-4 gap-3 text-center text-xs"></div>
             <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div>
+                <div class="min-w-0">
                     <h3 class="text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">Top 10 ứng dụng</h3>
-                    <table class="w-full text-left text-xs">
-                        <thead class="bg-slate-50 text-slate-500"><tr><th class="p-2">Ứng dụng</th><th class="p-2">Phút</th><th class="p-2">Lượt mở</th></tr></thead>
-                        <tbody id="topAppsTableBody"></tbody>
-                    </table>
+                    <div class="overflow-x-auto rounded-xl border border-slate-200">
+                        <table class="w-full text-left text-xs min-w-[260px]">
+                            <thead class="bg-slate-50 text-slate-500"><tr><th class="p-2">Ứng dụng</th><th class="p-2">Phút</th><th class="p-2">Lượt mở</th></tr></thead>
+                            <tbody id="topAppsTableBody"></tbody>
+                        </table>
+                    </div>
                 </div>
-                <div>
+                <div class="min-w-0">
                     <h3 class="text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">Top 10 tên miền</h3>
-                    <table class="w-full text-left text-xs">
-                        <thead class="bg-slate-50 text-slate-500"><tr><th class="p-2">Tên miền</th><th class="p-2">Lượt</th><th class="p-2">Bị chặn</th></tr></thead>
-                        <tbody id="topDomainsTableBody"></tbody>
-                    </table>
+                    <div class="overflow-x-auto rounded-xl border border-slate-200">
+                        <table class="w-full text-left text-xs min-w-[260px]">
+                            <thead class="bg-slate-50 text-slate-500"><tr><th class="p-2">Tên miền</th><th class="p-2">Lượt</th><th class="p-2">Bị chặn</th></tr></thead>
+                            <tbody id="topDomainsTableBody"></tbody>
+                        </table>
+                    </div>
                 </div>
             </div>
         </section>
@@ -545,8 +599,8 @@
                             <button onclick="loadViolations()" class="text-xs text-teal-600 font-bold hover:underline">Làm mới ↻</button>
                         </div>
                     </div>
-                    <div class="overflow-y-auto max-h-56 rounded-xl border border-slate-200">
-                        <table class="w-full text-left text-xs">
+                    <div class="overflow-x-auto overflow-y-auto max-h-56 rounded-xl border border-slate-200">
+                        <table class="w-full text-left text-xs min-w-[440px]">
                             <thead class="bg-slate-50 text-slate-500 font-bold uppercase border-b border-slate-200">
                                 <tr>
                                     <th class="p-2.5">Thời điểm</th>
@@ -580,8 +634,8 @@
                             <button onclick="loadAccessHistory()" class="text-xs text-teal-600 font-bold hover:underline">Làm mới ↻</button>
                         </div>
                     </div>
-                    <div class="overflow-y-auto max-h-56 custom-scrollbar rounded-xl border border-slate-200">
-                        <table class="w-full text-left text-xs">
+                    <div class="overflow-x-auto overflow-y-auto max-h-56 custom-scrollbar rounded-xl border border-slate-200">
+                        <table class="w-full text-left text-xs min-w-[440px]">
                             <thead class="bg-slate-50 text-slate-500 font-bold uppercase border-b border-slate-200">
                                 <tr>
                                     <th class="p-2.5">Thời điểm</th>
@@ -612,8 +666,8 @@
                             <button onclick="loadMonitoringHistory()" class="text-xs text-teal-600 font-bold hover:underline">Làm mới ↻</button>
                         </div>
                     </div>
-                    <div class="overflow-y-auto max-h-56 custom-scrollbar rounded-xl border border-slate-200">
-                        <table class="w-full text-left text-xs">
+                    <div class="overflow-x-auto overflow-y-auto max-h-56 custom-scrollbar rounded-xl border border-slate-200">
+                        <table class="w-full text-left text-xs min-w-[440px]">
                             <thead class="bg-slate-50 text-slate-500 font-bold uppercase border-b border-slate-200">
                                 <tr>
                                     <th class="p-2.5">Bắt đầu</th>
@@ -639,8 +693,8 @@
                 <button onclick="loadAuditLog()" class="text-xs text-teal-600 font-bold hover:underline">Làm mới ↻</button>
             </div>
             <p class="field-help">Mọi thay đổi cấu hình đều được ghi lại (ai, lúc nào, từ đâu, giá trị cũ → mới). Con cũng xem được nhật ký này trong Cổng học tập.</p>
-            <div class="overflow-y-auto max-h-72 rounded-xl border border-slate-200">
-                <table class="w-full text-left text-xs">
+            <div class="overflow-x-auto overflow-y-auto max-h-72 rounded-xl border border-slate-200">
+                <table class="w-full text-left text-xs min-w-[520px]">
                     <thead class="bg-slate-50 text-slate-500 font-bold uppercase border-b border-slate-200">
                         <tr><th class="p-2.5">Thời điểm</th><th class="p-2.5">Người thực hiện</th><th class="p-2.5">Thay đổi</th><th class="p-2.5">Chi tiết</th></tr>
                     </thead>
@@ -1086,7 +1140,8 @@
         <!-- ========================================================================= -->
         <button id="floatingChatBtn" onclick="toggleParentChat()" style="position: fixed; bottom: 24px; right: 24px; z-index: 9998; height: 48px; border-radius: 9999px; padding: 0 18px; background: rgba(30, 41, 59, 0.85); backdrop-filter: blur(12px); border: 1px solid rgba(255, 255, 255, 0.12); color: #f8fafc; box-shadow: 0 10px 25px -5px rgba(0,0,0,0.3);" class="flex items-center space-x-2 font-semibold text-sm transition-all hover:scale-105 active:scale-95 cursor-pointer">
             <span class="text-lg">💬</span>
-            <span>Nhắn tin với con</span>
+            <span class="hidden sm:inline">Nhắn tin với con</span>
+            <span class="sm:hidden">Chat</span>
             <span id="parentChatUnreadBadge" class="hidden bg-rose-500 text-white text-[10px] font-black px-2 py-0.5 rounded-full ml-1 animate-pulse">0</span>
         </button>
 
@@ -1153,6 +1208,7 @@
         let currentPolicy = null;
         let scheduleMatrixArray = new Array(7 * SLOTS_PER_DAY).fill('1');
         let blockedAppsList = []; // Mảng đối tượng { name: string, hash: string, size?: number } (size giúp Agent chỉ băm file cùng kích thước)
+        let allowedAppsList = []; // Mảng ứng dụng được phép ngoại lệ (luôn thắng danh sách chặn)
         let pendingAppFile = null; // { hash, size } của file .exe vừa chọn
         let weeklyChartInstance = null;
         let scheduleDirty = false;
@@ -1313,8 +1369,12 @@
                             onchange="toggleCategory('${key}', this.checked)"> Chặn ${escapeHtml(label)}
                     </label>`).join('');
             }
+            const safeSearch = document.getElementById('safesearchEnabledInput');
+            if (safeSearch) safeSearch.checked = currentPolicy.safesearch_enabled !== false;
             const domains = document.getElementById('blockedDomainsInput');
             if (domains) domains.value = (currentPolicy.blocked_domains || '').split(/[\s,]+/).filter(Boolean).join('\n');
+            const allowed = document.getElementById('allowedDomainsInput');
+            if (allowed) allowed.value = (currentPolicy.allowed_domains || '').split(/[\s,]+/).filter(Boolean).join('\n');
         }
 
         function toggleCategory(key, checked) {
@@ -1322,10 +1382,24 @@
             markScheduleDirty();
         }
 
+        function collectDomainTextarea(id, fallbackField) {
+            const input = document.getElementById(id);
+            if (!input) return currentPolicy?.[fallbackField] || '';
+            return input.value.split(/[\s,;]+/).map(item => item.trim().toLowerCase()).filter(Boolean).join(',');
+        }
+
         function collectBlockedDomains() {
-            const input = document.getElementById('blockedDomainsInput');
-            if (!input) return currentPolicy?.blocked_domains || '';
-            return input.value.split(/[\s,]+/).map(item => item.trim().toLowerCase()).filter(Boolean).join(',');
+            return collectDomainTextarea('blockedDomainsInput', 'blocked_domains');
+        }
+
+        function collectAllowedDomains() {
+            return collectDomainTextarea('allowedDomainsInput', 'allowed_domains');
+        }
+
+        function collectSafeSearchEnabled() {
+            const safeSearch = document.getElementById('safesearchEnabledInput');
+            if (!safeSearch || safeSearch.checked === undefined) return currentPolicy?.safesearch_enabled !== false;
+            return Boolean(safeSearch.checked);
         }
 
         // -------------------------------------------------------------
@@ -1339,6 +1413,8 @@
                 if (!res.ok) return;
                 const data = await res.json();
                 const c = data.counters;
+                const kpiBlk = document.getElementById('kpiBlockedTotal');
+                if (kpiBlk) kpiBlk.innerText = String(c.blocked_total ?? 0);
                 document.getElementById('reportCounters').innerHTML = [
                     ['Lần bị chặn', c.blocked_total], ['Lần khóa', c.locks],
                     ['Yêu cầu xin giờ', c.requests_total], ['Cảnh báo sắp hết giờ', c.quota_warnings],
@@ -1487,7 +1563,9 @@
 
         function addBlockedApp() {
             if (!currentPolicy) return;
-            const name = document.getElementById('appNameInput').value.trim() || "Ứng dụng bị cấm";
+            const ruleSelect = document.getElementById('appRuleTypeInput');
+            const ruleType = (ruleSelect && ruleSelect.value === 'allow') ? 'allow' : 'block';
+            const name = document.getElementById('appNameInput').value.trim() || (ruleType === 'allow' ? "Ứng dụng cho phép" : "Ứng dụng bị cấm");
             const hash = document.getElementById('appHashInput').value.trim().toLowerCase();
 
             if (!hash || hash.length !== 64 || !/^[0-9a-f]{64}$/.test(hash)) {
@@ -1495,16 +1573,16 @@
                 return;
             }
 
-            // Kiểm tra trùng lặp
-            if (blockedAppsList.some(app => app.hash === hash)) {
-                showToast("Ứng dụng hoặc mã SHA-256 này đã tồn tại trong danh sách cấm!", "warning");
+            const targetList = ruleType === 'allow' ? allowedAppsList : blockedAppsList;
+            if (targetList.some(app => app.hash === hash)) {
+                showToast("Ứng dụng hoặc mã SHA-256 này đã tồn tại trong danh sách!", "warning");
                 return;
             }
 
             const entry = { name, hash };
             if (pendingAppFile && pendingAppFile.hash === hash) entry.size = pendingAppFile.size;
             pendingAppFile = null;
-            blockedAppsList.push(entry);
+            targetList.push(entry);
             markScheduleDirty();
             renderBlockedAppsTable();
 
@@ -1515,34 +1593,42 @@
             document.getElementById('fileBtnText').innerText = "Chọn file ứng dụng (.exe)...";
         }
 
-        function removeBlockedApp(index) {
-            blockedAppsList.splice(index, 1);
+        function removeBlockedApp(index, ruleType = 'block') {
+            if (ruleType === 'allow') {
+                allowedAppsList.splice(index, 1);
+            } else {
+                blockedAppsList.splice(index, 1);
+            }
             markScheduleDirty();
             renderBlockedAppsTable();
         }
 
         function renderBlockedAppsTable() {
             const tbody = document.getElementById('blockedAppsTableBody');
-            if (blockedAppsList.length === 0) {
-                tbody.innerHTML = `<tr><td colspan="5" class="p-4 text-center text-slate-400 italic">Chưa có ứng dụng nào bị giới hạn.</td></tr>`;
+            const combined = [
+                ...allowedAppsList.map((app, idx) => ({ ...app, ruleType: 'allow', idx })),
+                ...blockedAppsList.map((app, idx) => ({ ...app, ruleType: 'block', idx })),
+            ];
+            if (combined.length === 0) {
+                tbody.innerHTML = `<tr><td colspan="5" class="p-4 text-center text-slate-400 italic">Chưa có ứng dụng nào trong danh sách cho phép/chặn.</td></tr>`;
                 return;
             }
 
-            tbody.innerHTML = blockedAppsList.map((app, idx) => `
+            tbody.innerHTML = combined.map((app, rowIdx) => `
                 <tr class="hover:bg-slate-50/80 transition">
-                    <td class="p-3.5 font-bold text-slate-500">${idx + 1}</td>
+                    <td class="p-3.5 font-bold text-slate-500">${rowIdx + 1}</td>
                     <td class="p-3.5 font-bold text-slate-800">${escapeHtml(app.name)}</td>
                     <td class="p-3.5 font-mono text-xs text-slate-600">
                         <span title="${app.hash}">${app.hash.substring(0, 16)}...${app.hash.substring(48)}</span>
                     </td>
                     <td class="p-3.5">
-                        <span class="inline-flex items-center px-2 py-0.5 rounded text-xs font-semibold bg-rose-50 text-rose-700 border border-rose-200">
-                            Giới hạn truy cập
-                        </span>
+                        ${app.ruleType === 'allow'
+                            ? `<span class="inline-flex items-center px-2 py-0.5 rounded text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">Cho phép ngoại lệ</span>`
+                            : `<span class="inline-flex items-center px-2 py-0.5 rounded text-xs font-semibold bg-rose-50 text-rose-700 border border-rose-200">Giới hạn truy cập</span>`}
                     </td>
                     <td class="p-3.5 text-center">
-                        <button onclick="removeBlockedApp(${idx})" class="text-xs bg-rose-50 hover:bg-rose-100 text-rose-600 font-bold px-3 py-1.5 rounded-lg border border-rose-200 transition">
-                            Xóa chặn
+                        <button onclick="removeBlockedApp(${app.idx}, '${app.ruleType}')" class="text-xs bg-rose-50 hover:bg-rose-100 text-rose-600 font-bold px-3 py-1.5 rounded-lg border border-rose-200 transition">
+                            ${app.ruleType === 'allow' ? 'Xóa ngoại lệ' : 'Xóa chặn'}
                         </button>
                     </td>
                 </tr>
@@ -1739,8 +1825,11 @@
                 daily_quota_weekend_min: Number(document.getElementById('weekendSlider').value),
                 schedule_matrix: scheduleMatrixArray.join(''),
                 blocked_apps: JSON.stringify(blockedAppsList),
+                allowed_apps: JSON.stringify(allowedAppsList),
                 blocked_domains: collectBlockedDomains(),
-                blocked_categories: selectedCategories.join(',')
+                allowed_domains: collectAllowedDomains(),
+                blocked_categories: selectedCategories.join(','),
+                safesearch_enabled: collectSafeSearchEnabled()
             };
             const button = document.getElementById('saveScheduleButton');
             scheduleSaving = true;
@@ -1755,7 +1844,10 @@
                     Number(document.getElementById('weekdaySlider').value) === payload.daily_quota_weekday_min &&
                     Number(document.getElementById('weekendSlider').value) === payload.daily_quota_weekend_min &&
                     JSON.stringify(blockedAppsList) === payload.blocked_apps &&
+                    JSON.stringify(allowedAppsList) === payload.allowed_apps &&
                     collectBlockedDomains() === payload.blocked_domains &&
+                    collectAllowedDomains() === payload.allowed_domains &&
+                    collectSafeSearchEnabled() === payload.safesearch_enabled &&
                     selectedCategories.join(',') === payload.blocked_categories;
                 if (unchanged) {
                     scheduleDirty = false;
@@ -1801,6 +1893,8 @@
                 const pending = list.filter(r => r.status === 'pending');
 
                 document.getElementById('pendingRequestCountBadge').innerText = `${pending.length} chờ duyệt`;
+                const kpiReq = document.getElementById('kpiPendingReqs');
+                if (kpiReq) kpiReq.innerText = String(pending.length);
 
                 if (pending.length === 0) {
                     container.innerHTML = `<div class="text-xs text-slate-400 italic py-2">Hiện không có yêu cầu nào đang chờ duyệt.</div>`;
@@ -1883,6 +1977,8 @@
                 }
                 document.getElementById('saveScheduleButton').disabled = scheduleSaving;
                 document.getElementById('policyVersionBadge').innerText = currentPolicy.version;
+                const kpiVer = document.getElementById('kpiPolicyVer');
+                if (kpiVer) kpiVer.innerText = `v${currentPolicy.version}`;
                 const pauseBadge = document.getElementById('pauseBadge');
                 if (pauseBadge) {
                     pauseBadge.hidden = !currentPolicy.paused_until;
@@ -1903,26 +1999,24 @@
                     document.getElementById('scheduleSaveStatus').innerText = 'Đã đồng bộ';
                 }
 
-                // 3. Danh sách ứng dụng cấm
+                // 3. Danh sách ứng dụng cấm & ngoại lệ cho phép
                 if (!scheduleDirty) {
-                    blockedAppsList = [];
-                    if (currentPolicy.blocked_apps) {
+                    const parseAppField = (raw, fallbackLabel) => {
+                        const items = [];
+                        if (!raw) return items;
                         try {
-                            const parsed = JSON.parse(currentPolicy.blocked_apps);
-                            if (Array.isArray(parsed)) {
-                                blockedAppsList = parsed;
-                            }
+                            const parsed = JSON.parse(raw);
+                            if (Array.isArray(parsed)) return parsed;
                         } catch (e) {
-                            // Nếu là dạng chuỗi hash phân tách bằng dấu phẩy
-                            const lines = currentPolicy.blocked_apps.replace(/,/g, '\n').split('\n');
-                            lines.forEach(h => {
+                            raw.replace(/,/g, '\n').split('\n').forEach(h => {
                                 const trimmed = h.trim().toLowerCase();
-                                if (trimmed.length === 64) {
-                                    blockedAppsList.push({ name: "Ứng dụng bị cấm", hash: trimmed });
-                                }
+                                if (trimmed.length === 64) items.push({ name: fallbackLabel, hash: trimmed });
                             });
                         }
-                    }
+                        return items;
+                    };
+                    blockedAppsList = parseAppField(currentPolicy.blocked_apps, "Ứng dụng bị cấm");
+                    allowedAppsList = parseAppField(currentPolicy.allowed_apps, "Ứng dụng cho phép");
                     renderBlockedAppsTable();
                 }
             } catch (err) {
@@ -1964,6 +2058,15 @@
                 const remain = Math.ceil((data.remaining_seconds ?? Math.max(0, data.quota_minutes - data.today_minutes) * 60) / 60);
                 document.getElementById('remainingTimeText').innerHTML = `${remain}<span>phút</span>`;
                 document.querySelector('.usage-card').dataset.level = remain === 0 ? 'empty' : percent >= 80 ? 'low' : 'normal';
+                const kpiRemain = document.getElementById('kpiRemainMin');
+                if (kpiRemain) kpiRemain.innerText = `${remain} phút`;
+                const ringArc = document.getElementById('usageRingArc');
+                const ringLabel = document.getElementById('usageRingLabel');
+                if (ringArc && ringArc.style) {
+                    const circumference = 213.63;
+                    ringArc.style.strokeDashoffset = String((circumference * (1 - percent / 100)).toFixed(2));
+                }
+                if (ringLabel) ringLabel.innerText = `${percent}%`;
 
                 OgkTimeline.render('todayTimeline', currentPolicy?.schedule_matrix);
                 document.getElementById('weeklySummary').innerText = OgkTimeline.weeklySummary(data.weekly_usage);
@@ -2387,19 +2490,54 @@
         // -------------------------------------------------------------
         // MENU ĐA NHIỆM THÔNG MINH (MULTI-ACTION FLOATING MENU)
         // -------------------------------------------------------------
-        function toggleQuickActionsMenu() {
+        function toggleQuickActionsMenu(forceClose) {
             const menu = document.getElementById('quickActionsMenu');
+            const backdrop = document.getElementById('quickActionsBackdrop');
             if (!menu) return;
-            menu.classList.toggle('hidden');
+            const willOpen = forceClose === true ? false : menu.classList.contains('hidden');
+            if (willOpen) {
+                menu.classList.remove('hidden');
+                if (backdrop) backdrop.classList.remove('hidden');
+            } else {
+                menu.classList.add('hidden');
+                if (backdrop) backdrop.classList.add('hidden');
+            }
         }
 
         document.addEventListener('click', (e) => {
             const menu = document.getElementById('quickActionsMenu');
             const btn = document.getElementById('btnQuickActions');
             if (menu && !menu.classList.contains('hidden') && btn && !btn.contains(e.target) && !menu.contains(e.target)) {
-                menu.classList.add('hidden');
+                toggleQuickActionsMenu(true);
             }
         });
+
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape') toggleQuickActionsMenu(true);
+        });
+
+        // Scroll-Spy cho thanh điều hướng pill trên mobile & desktop
+        (function initSectionNavSpy() {
+            const links = Array.from(document.querySelectorAll('.section-nav a[href^="#"]'));
+            if (!links.length) return;
+            const setActive = (id) => {
+                links.forEach(a => {
+                    if (a.getAttribute('href') === `#${id}`) a.classList.add('is-active');
+                    else a.classList.remove('is-active');
+                });
+            };
+            links.forEach(a => a.addEventListener('click', () => setActive(a.getAttribute('href').slice(1))));
+            if (typeof IntersectionObserver === 'function') {
+                const observer = new IntersectionObserver((entries) => {
+                    const visible = entries.filter(en => en.isIntersecting).sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top);
+                    if (visible.length) setActive(visible[0].target.id);
+                }, { rootMargin: '-25% 0px -60% 0px', threshold: 0.05 });
+                links.forEach(a => {
+                    const target = document.getElementById(a.getAttribute('href').slice(1));
+                    if (target) observer.observe(target);
+                });
+            }
+        })();
 
         // -------------------------------------------------------------
         // KHUNG CHIẾU MÀN HÌNH LỚN TRỰC TIẾP (LARGE LIVE SCREEN MONITOR)
@@ -2744,9 +2882,9 @@
                 const indicator = document.getElementById('wsIndicator');
                 const text = document.getElementById('wsStatusText');
                 const online = agents > 0 || portal;
-                indicator.className = online ? "w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse" : "w-2.5 h-2.5 rounded-full bg-slate-400";
+                indicator.className = online ? "w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse flex-shrink-0" : "w-2.5 h-2.5 rounded-full bg-slate-400 flex-shrink-0";
                 text.innerText = online ? "Máy của con đang trực tuyến" : "Máy của con ngoại tuyến";
-                text.className = online ? "font-medium text-emerald-100" : "font-medium text-slate-300";
+                text.className = online ? "font-medium text-emerald-700 hidden sm:inline whitespace-nowrap" : "font-medium text-slate-600 hidden sm:inline whitespace-nowrap";
                 document.getElementById('deviceGuidDisplay').innerText =
                     `${agents} Agent trực tuyến · Cổng học tập ${portal ? 'đang mở' : 'đóng'}`;
             } catch (e) {}

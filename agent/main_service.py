@@ -25,6 +25,9 @@ from uuid import uuid4
 CURRENT_DIR = os.path.dirname(os.path.abspath(__file__))
 if CURRENT_DIR not in sys.path:
     sys.path.insert(0, CURRENT_DIR)
+DNS_PROXY_DIR = os.path.join(os.path.dirname(CURRENT_DIR), "dns_proxy")
+if os.path.isdir(DNS_PROXY_DIR) and DNS_PROXY_DIR not in sys.path:
+    sys.path.insert(0, DNS_PROXY_DIR)
 
 import win32event
 import win32service
@@ -39,6 +42,17 @@ from tracker import tracker
 from ui_bridge import LocalBridge, PipeBridge, UIBridge
 from ws_client import ws_client
 
+try:
+    from proxy_server import DNSProxyEngine, LocalDNSProxyServer
+    from network_dns import (
+        MAX_HOSTS_DOMAINS, clear_windows_hosts_blocklist, configure_browser_doh_policies,
+        configure_dns_firewall_rules, configure_system_dns, ensure_system_dns, is_admin,
+        restore_system_dns, sync_windows_hosts_blocklist,
+    )
+    HAS_DNS_PROXY = True
+except Exception:
+    HAS_DNS_PROXY = False
+
 
 class AgentEngine:
     def __init__(self, bridge: UIBridge):
@@ -48,6 +62,12 @@ class AgentEngine:
         self._tick = 0
         self._windows_retry_at = 0.0
         self._step_lock = threading.Lock()  # Lệnh WebSocket và vòng lặp chính không chạy chồng nhau
+        self.dns_proxy = None
+        self._dns_managed = False
+        self._dns_ipv6 = False
+        self._dns_backup_path = os.path.join(settings.DATA_DIR, "original_dns.json")
+        blocker.on_block = self._on_app_block
+        self.bridge.on_time_request = self._on_tray_time_request
         ws_client.on_server_time = tracker.check_server_time
         for command in ("lock_window", "lock"):
             ws_client.on(command, self._on_lock)
@@ -56,8 +76,72 @@ class AgentEngine:
             ws_client.on(command, self._on_unlock)
         for command in ("sync_policy", "extend_time", "time_deducted", "settings_updated"):
             ws_client.on(command, lambda data: ws_client.sync_policy())
+        ws_client.on("policy_updated", self._on_policy_updated)
         ws_client.on("purge_cache", self._on_purge)
         ws_client.on("device_removed", self._on_removed)
+
+    def _on_dns_block(self, sld: str, reason: str):
+        self.bridge.notify_blocked_domain(sld, reason)
+
+    def _on_app_block(self, app_name: str, reason: str):
+        self.bridge.notify_blocked_app(app_name, reason)
+
+    def _on_tray_time_request(self, minutes: int, reason: str):
+        ws_client.request_time(minutes, reason)
+
+    def _on_policy_updated(self, data: dict):
+        if isinstance(data, dict) and ("version" in data or "blocked_domains" in data or "category_blocked_domains" in data):
+            self._apply_domain_policy(data)
+        else:
+            ws_client.sync_policy()
+
+    def _apply_domain_policy(self, policy: dict):
+        if not HAS_DNS_PROXY or not isinstance(policy, dict):
+            return
+        if self.dns_proxy:
+            self.dns_proxy.update_policy(policy)
+        if self._dns_managed:
+            custom = [d.strip() for d in str(policy.get("blocked_domains") or "").replace("\n", ",").split(",") if d.strip()]
+            cat_domains = [str(d).strip() for d in (policy.get("category_blocked_domains") or []) if str(d).strip()]
+            allowed = [d.strip() for d in str(policy.get("allowed_domains") or "").replace("\n", ",").split(",") if d.strip()]
+            # Ưu tiên danh sách phụ huynh nhập tay, sau đó tới category_blocked_domains trong ngưỡng an toàn cho hosts
+            combined = custom + [d for d in cat_domains if d not in set(custom)]
+            sync_windows_hosts_blocklist(combined, allowed, max_hosts_entries=MAX_HOSTS_DOMAINS)
+
+    def _start_dns_protection(self):
+        if not HAS_DNS_PROXY or not local_cache.is_enrolled:
+            return
+        try:
+            engine = DNSProxyEngine(cache_path=local_cache.db_path, on_block=self._on_dns_block)
+            proxy = LocalDNSProxyServer(host="127.0.0.1", port=53, engine=engine)
+            proxy.start()
+            self.dns_proxy = proxy
+            print("[DNS_PROXY] Đã bật lọc tên miền cục bộ (127.0.0.1:53 UDP/TCP).")
+        except OSError as exc:
+            print(f"[DNS_PROXY] Không thể bind 127.0.0.1:53 ({exc}) — bỏ qua lớp DNS nội bộ.")
+            return
+        if is_admin():
+            self._dns_ipv6 = bool(proxy.ipv6_bound)
+            self._dns_managed = configure_system_dns(
+                self._dns_backup_path,
+                ipv6_dns_server="::1" if self._dns_ipv6 else None,
+            )
+            configure_browser_doh_policies(disable=True)
+            configure_dns_firewall_rules(enable=True, allowed_executables=[sys.executable])
+        policy = local_cache.get_policy()
+        if policy:
+            self._apply_domain_policy(policy)
+
+    def _stop_dns_protection(self):
+        if self.dns_proxy:
+            self.dns_proxy.stop()
+            self.dns_proxy = None
+        if self._dns_managed:
+            configure_dns_firewall_rules(enable=False)
+            clear_windows_hosts_blocklist()
+            restore_system_dns(self._dns_backup_path)
+            self._dns_managed = False
+            self._dns_ipv6 = False
 
     # ---------- Lệnh từ phụ huynh ----------
     def _on_lock(self, data: dict):
@@ -109,6 +193,8 @@ class AgentEngine:
         now = activity_clock.now()
         used_seconds = local_cache.get_today_usage_seconds(now.date())
         evaluated_at = time.monotonic()
+        raw_offline = local_cache.offline_days()
+        self.enforcer.offline_days = float(raw_offline) if isinstance(raw_offline, (int, float)) else 0.0
         status = self.enforcer.evaluate(policy, used_seconds, now)
         self.bridge.publish_status(status)
         should_lock = status.get("schedule_lock") or status.get("quota_lock")
@@ -125,23 +211,29 @@ class AgentEngine:
                 self._windows_retry_at = now + 3
         if self._tick % 2 == 0:
             blocker.check_and_enforce(policy)  # Chặn ứng dụng vẫn áp dụng khi tạm nghỉ giới hạn thời gian
+        if HAS_DNS_PROXY and self._dns_managed and self._tick % 60 == 30:
+            ensure_system_dns(self._dns_backup_path, ipv6_dns_server="::1" if self._dns_ipv6 else None)
 
     def run(self, stop_requested):
+        self._start_dns_protection()
         ws_client.start()
         threading.Thread(target=ws_client.send_heartbeat, daemon=True).start()
         last_heartbeat = time.monotonic()
-        while not stop_requested():
-            try:
-                self.step()
-                if time.monotonic() - last_heartbeat >= settings.HEARTBEAT_INTERVAL_SEC:
-                    last_heartbeat = time.monotonic()
-                    threading.Thread(target=ws_client.send_heartbeat, daemon=True).start()
-            except Exception as exc:
-                print(f"[LỖI AGENT ENGINE]: {exc}")
-            self._tick += 1
-            time.sleep(1)
-        tracker.finalize_current_app()
-        ws_client.stop()
+        try:
+            while not stop_requested():
+                try:
+                    self.step()
+                    if time.monotonic() - last_heartbeat >= settings.HEARTBEAT_INTERVAL_SEC:
+                        last_heartbeat = time.monotonic()
+                        threading.Thread(target=ws_client.send_heartbeat, daemon=True).start()
+                except Exception as exc:
+                    print(f"[LỖI AGENT ENGINE]: {exc}")
+                self._tick += 1
+                time.sleep(1)
+        finally:
+            tracker.finalize_current_app()
+            ws_client.stop()
+            self._stop_dns_protection()
 
 
 class OGKChildAgentService(win32serviceutil.ServiceFramework):

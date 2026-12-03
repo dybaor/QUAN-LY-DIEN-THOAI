@@ -172,8 +172,27 @@ class LocalCache:
                 (child_id, policy.get("version", 1), json.dumps(policy, ensure_ascii=False),
                  datetime.datetime.utcnow().isoformat()),
             )
+            conn.execute(
+                "INSERT INTO agent_identity (key, value) VALUES ('last_server_sync_at', ?) "
+                "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                (activity_clock.utcnow().isoformat(),),
+            )
             conn.commit()
         return True
+
+    def touch_server_sync(self) -> None:
+        self.set_value("last_server_sync_at", activity_clock.utcnow().isoformat())
+
+    def offline_days(self, now_utc: Optional[datetime.datetime] = None) -> float:
+        raw = self.get_value("last_server_sync_at")
+        if not raw:
+            return 0.0
+        try:
+            last = datetime.datetime.fromisoformat(raw.rstrip("Z"))
+        except ValueError:
+            return 0.0
+        current = now_utc or activity_clock.utcnow()
+        return max(0.0, (current - last).total_seconds() / 86400.0)
 
     @staticmethod
     def _generation(conn: sqlite3.Connection) -> int:

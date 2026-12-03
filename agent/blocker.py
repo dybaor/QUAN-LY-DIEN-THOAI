@@ -9,7 +9,8 @@ import hashlib
 import json
 import os
 import threading
-from typing import Dict, Optional, Set, Tuple
+import time
+from typing import Callable, Dict, Optional, Set, Tuple
 
 import psutil
 
@@ -22,8 +23,10 @@ SYSTEM_PROCESSES = {
 
 
 class ProcessBlocker:
-    def __init__(self):
+    def __init__(self, on_block: Optional[Callable[[str, str], None]] = None):
         self._hash_cache: Dict[Tuple[str, float, int], str] = {}
+        self.on_block = on_block
+        self._notified: Dict[str, float] = {}
 
     def calculate_file_sha256(self, filepath: str) -> Optional[str]:
         """SHA-256 của file thực thi, cache theo (đường dẫn, mtime, kích thước)."""
@@ -49,11 +52,20 @@ class ProcessBlocker:
         except OSError:
             return None
 
-    def _dispatch_violation(self, proc_name: str, policy_id: Optional[int]):
-        """Ghi sự kiện `blocked_app`; máy chủ chuyển thành thông báo trong Cổng học tập (không có popup hệ điều hành)."""
+    def _dispatch_violation(self, proc_name: str, policy_id: Optional[int], reason: str = "Ứng dụng nằm trong danh sách bị hạn chế"):
+        """Ghi sự kiện `blocked_app` và thông báo trực tiếp lên Tray UI (không chặn im lặng)."""
         def _report():
             local_cache.enqueue_event("blocked_app", proc_name, 0, policy_id)
         threading.Thread(target=_report, daemon=True).start()
+        if self.on_block:
+            key = proc_name.lower()
+            now = time.monotonic()
+            if now - self._notified.get(key, -10.0) >= 10.0:
+                self._notified[key] = now
+                try:
+                    self.on_block(proc_name, reason)
+                except Exception:
+                    pass
 
     def enforce_lock(self, reason: str = "Hết hạn mức hoặc có lệnh từ phụ huynh", record: bool = True) -> bool:
         """Ghi nhận trạng thái khóa (sự kiện `locked`). Không thao tác lên Windows: màn hình khóa là overlay web."""
@@ -63,9 +75,9 @@ class ProcessBlocker:
         return True
 
     @staticmethod
-    def blocked_entries(policy: Optional[dict]) -> Dict[str, Optional[int]]:
+    def _parse_app_entries(raw_value: Optional[str]) -> Dict[str, Optional[int]]:
         """{sha256: kích thước file hoặc None nếu chưa biết}."""
-        raw = (policy or {}).get("blocked_apps") or ""
+        raw = raw_value or ""
         entries: Dict[str, Optional[int]] = {}
         try:
             items = json.loads(raw)
@@ -81,17 +93,23 @@ class ProcessBlocker:
         return entries
 
     @staticmethod
+    def blocked_entries(policy: Optional[dict]) -> Dict[str, Optional[int]]:
+        return ProcessBlocker._parse_app_entries((policy or {}).get("blocked_apps"))
+
+    @staticmethod
+    def allowed_entries(policy: Optional[dict]) -> Dict[str, Optional[int]]:
+        return ProcessBlocker._parse_app_entries((policy or {}).get("allowed_apps"))
+
+    @staticmethod
     def blocked_hashes(policy: Optional[dict]) -> Set[str]:
         return set(ProcessBlocker.blocked_entries(policy))
 
     def check_and_enforce(self, policy: Optional[dict] = None) -> int:
-        """Quét tiến trình, kết thúc ứng dụng có SHA-256 bị cấm. Trả về số tiến trình đã dừng.
-
-        Để dừng nhanh (< 2 giây) mà không băm mọi file .exe đang chạy: nếu mục cấm có kích thước file,
-        chỉ băm các tiến trình có đúng kích thước đó. Mục cấm cũ không có kích thước thì băm toàn bộ (có cache).
-        """
+        """Quét tiến trình, tôn trọng allowed_apps trước rồi kết thúc ứng dụng có SHA-256 bị cấm (< 2s)."""
         policy = policy if policy is not None else local_cache.get_policy()
-        blocked = self.blocked_entries(policy)
+        allowed = self.allowed_entries(policy)
+        raw_blocked = self.blocked_entries(policy)
+        blocked = {digest: size for digest, size in raw_blocked.items() if digest not in allowed}
         if not blocked:
             return 0
         sizes = {size for size in blocked.values() if size}

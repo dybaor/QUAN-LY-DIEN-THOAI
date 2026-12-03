@@ -39,4 +39,6 @@ WARNING_MINUTES = (10, 5, 1)        # Cảnh báo trước khi hết giờ
 GRACE_PERIOD_SEC = 60               # Ân hạn để trẻ lưu bài trước khi khóa
 IDLE_THRESHOLD_SEC = 300
 UI_MISSING_LIMIT_SEC = 120          # Không thấy giao diện khay hệ thống quá ngưỡng → tạm dừng giám sát
+OFFLINE_POLICY_MAX_DAYS = int(os.environ.get("OGK_OFFLINE_MAX_DAYS") or 7)
+OFFLINE_EXPIRY_MODE = (os.environ.get("OGK_OFFLINE_EXPIRY_MODE") or "fail_closed").strip().lower()
 PIPE_NAME = r"\\.\pipe\OGKAgentUI"

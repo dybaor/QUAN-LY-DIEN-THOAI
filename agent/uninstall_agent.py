@@ -9,6 +9,9 @@ import sys
 CURRENT_DIR = os.path.dirname(os.path.abspath(__file__))
 if CURRENT_DIR not in sys.path:
     sys.path.insert(0, CURRENT_DIR)
+DNS_PROXY_DIR = os.path.join(os.path.dirname(CURRENT_DIR), "dns_proxy")
+if os.path.isdir(DNS_PROXY_DIR) and DNS_PROXY_DIR not in sys.path:
+    sys.path.insert(0, DNS_PROXY_DIR)
 
 import requests
 
@@ -53,8 +56,19 @@ def remove_everything():
     subprocess.run(["sc", "stop", SERVICE_NAME], capture_output=True)
     subprocess.run(["sc", "delete", SERVICE_NAME], capture_output=True)
     subprocess.run(["reg", "delete", rf"HKLM\{TRAY_RUN_KEY}", "/v", "OGKTray", "/f"], capture_output=True)
+    try:
+        from network_dns import (
+            clear_windows_hosts_blocklist, configure_browser_doh_policies,
+            configure_dns_firewall_rules, restore_system_dns,
+        )
+        configure_dns_firewall_rules(enable=False)
+        clear_windows_hosts_blocklist()
+        restore_system_dns(os.path.join(settings.DATA_DIR, "original_dns.json"))
+        configure_browser_doh_policies(disable=False)
+    except Exception:
+        pass
     local_cache.clear_identity()
-    for name in ("agent_cache.db", "agent_cache.db-wal", "agent_cache.db-shm", "cache.key"):
+    for name in ("agent_cache.db", "agent_cache.db-wal", "agent_cache.db-shm", "cache.key", "original_dns.json"):
         path = os.path.join(settings.DATA_DIR, name)
         if os.path.exists(path):
             try:

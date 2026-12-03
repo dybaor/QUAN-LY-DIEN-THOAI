@@ -76,6 +76,7 @@ class TimeEnforcer:
         self.had_quota = False
         self.day = None
         self.manual_lock: Optional[str] = None
+        self.offline_days: float = 0.0
 
     def reset(self):
         self.warned.clear()
@@ -101,7 +102,13 @@ class TimeEnforcer:
             return {"quota_lock": True}
         return {"quota_grace_left": math.ceil(self.quota_grace_deadline - now)}
 
-    def evaluate(self, policy: Optional[dict], used_seconds: int, now: Optional[datetime.datetime] = None) -> dict:
+    def evaluate(
+        self,
+        policy: Optional[dict],
+        used_seconds: int,
+        now: Optional[datetime.datetime] = None,
+        offline_days: Optional[float] = None,
+    ) -> dict:
         """Gọi mỗi giây. Trả về trạng thái để hiển thị trên khay hệ thống."""
         now = now or activity_clock.now()
         if self.day != now.date():
@@ -111,9 +118,23 @@ class TimeEnforcer:
             self.quota_grace_deadline = None
         if not policy:
             return {"state": "no_policy"}
+
+        effective_offline = self.offline_days if offline_days is None else offline_days
+        effective_offline = float(effective_offline) if isinstance(effective_offline, (int, float)) else 0.0
+        offline_expired = effective_offline >= settings.OFFLINE_POLICY_MAX_DAYS
+        expiry_extra = {"offline_expired": True, "offline_days": int(effective_offline)} if offline_expired else {}
+        if offline_expired:
+            if settings.OFFLINE_EXPIRY_MODE == "fail_open":
+                self.reset()
+                return {"state": "offline_fail_open", **expiry_extra}
+            if settings.OFFLINE_EXPIRY_MODE == "fail_closed_lock":
+                reason = f"Thiết bị chưa đồng bộ máy chủ quá {settings.OFFLINE_POLICY_MAX_DAYS} ngày"
+                self._lock(reason, record=False)
+                return {"state": "locked", "reason": reason, **expiry_extra}
+
         if is_paused(policy):
             self.reset()
-            return {"state": "paused", "paused": True}
+            return {"state": "paused", "paused": True, **expiry_extra}
 
         remaining_quota = quota_seconds(policy, now) - used_seconds
         until_block = seconds_until_blocked(policy.get("schedule_matrix", ""), now)
@@ -121,6 +142,7 @@ class TimeEnforcer:
             "remaining_min": max(0, remaining_quota) // 60,
             "used_min": used_seconds // 60,
             "schedule_lock": until_block == 0,
+            **expiry_extra,
             **self._quota_status(remaining_quota),
         }
         if status["schedule_lock"]:

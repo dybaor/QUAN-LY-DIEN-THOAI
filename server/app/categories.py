@@ -27,7 +27,8 @@ def default_blocked_categories(age: int) -> str:
 
 
 def normalize_categories(raw: str) -> str:
-    items = [item.strip() for item in (raw or "").split(",")]
+    aliases = {"uncategorized": "unclassified"}
+    items = [aliases.get(item.strip(), item.strip()) for item in (raw or "").split(",")]
     unknown = [item for item in items if item and item not in CATEGORIES]
     if unknown:
         raise ValueError(f"Nhóm nội dung không hợp lệ: {', '.join(unknown)}")

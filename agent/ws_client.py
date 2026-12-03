@@ -27,15 +27,20 @@ def canonical_json(payload: dict) -> bytes:
     return json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False, default=str).encode("utf-8")
 
 
+def verify_signed_object(envelope: dict, key_field: str, key: Optional[str], device_id: str) -> Optional[dict]:
+    """Xác thực chữ ký HMAC-SHA256 cho payload (policy hoặc blocklist)."""
+    obj, signature = envelope.get(key_field), envelope.get("signature", "")
+    if not key or not isinstance(obj, dict) or envelope.get("algorithm") != "HMAC-SHA256":
+        return None
+    expected = hmac.new(key.encode("utf-8"), canonical_json(obj), hashlib.sha256).hexdigest()
+    if not hmac.compare_digest(expected, signature) or obj.get("device_id") != device_id:
+        return None
+    return obj
+
+
 def verify_policy_signature(envelope: dict, key: Optional[str], device_id: str) -> Optional[dict]:
     """Trả về chính sách nếu chữ ký hợp lệ và đúng thiết bị; ngược lại None."""
-    policy, signature = envelope.get("policy"), envelope.get("signature", "")
-    if not key or not isinstance(policy, dict) or envelope.get("algorithm") != "HMAC-SHA256":
-        return None
-    expected = hmac.new(key.encode("utf-8"), canonical_json(policy), hashlib.sha256).hexdigest()
-    if not hmac.compare_digest(expected, signature) or policy.get("device_id") != device_id:
-        return None
-    return policy
+    return verify_signed_object(envelope, "policy", key, device_id)
 
 
 class AgentNetworkClient:
@@ -89,6 +94,7 @@ class AgentNetworkClient:
                 return False
             data = resp.json()
             self.is_online = True
+            local_cache.touch_server_sync()
             if data.get("server_epoch"):
                 server_epoch = float(data["server_epoch"])
                 activity_clock.sync(server_epoch, received_at, received_at - started_mono)
@@ -105,6 +111,20 @@ class AgentNetworkClient:
         self.is_online = False
         return False
 
+    def sync_blocklist(self) -> Optional[list]:
+        try:
+            resp = api.request("GET", "/agent/blocklist")
+            if resp.status_code != 200:
+                return None
+            blocklist = verify_signed_object(
+                resp.json(), "blocklist", local_cache.get_secret("policy_key"), local_cache.device_id
+            )
+            if blocklist is None:
+                return None
+            return blocklist.get("category_blocked_domains") or []
+        except (AuthError, requests.RequestException, ValueError):
+            return None
+
     def sync_policy(self) -> bool:
         try:
             resp = api.request("GET", "/agent/policy")
@@ -116,6 +136,10 @@ class AgentNetworkClient:
         if policy is None:
             print("[SECURITY] Chữ ký chính sách không hợp lệ — giữ nguyên bản đang dùng.")
             return False
+        if policy.get("category_domains_deferred"):
+            domains = self.sync_blocklist()
+            if domains is not None:
+                policy = {**policy, "category_blocked_domains": domains, "category_domains_deferred": False}
         with self._flush_lock:
             cached = local_cache.get_policy() or {}
             if policy.get("version", 0) < cached.get("version", 0) or not local_cache.save_policy(policy):
@@ -140,6 +164,14 @@ class AgentNetworkClient:
                 local_cache.delete_events([ev["id"] for ev in events])
                 return len(batch)
             return 0
+
+    def request_time(self, minutes: int = 15, reason: str = "Bé xin thêm thời gian từ khay hệ thống") -> bool:
+        try:
+            resp = api.request("POST", "/requests/agent-submit",
+                               json={"requested_minutes": int(minutes), "reason": str(reason)[:255]})
+            return resp.status_code in (200, 201)
+        except (AuthError, requests.RequestException, ValueError):
+            return False
 
     def send_message(self, data: dict) -> bool:
         if self._current_ws and self._loop and self._loop.is_running():
@@ -168,7 +200,7 @@ class AgentNetworkClient:
                             data = json.loads(raw)
                         except ValueError:
                             continue
-                        command = data.get("cmd") or data.get("action")
+                        command = data.get("cmd") or data.get("action") or data.get("type")
                         if command:
                             await asyncio.to_thread(self._dispatch, command, data)
             except websockets.exceptions.InvalidStatus as exc:
