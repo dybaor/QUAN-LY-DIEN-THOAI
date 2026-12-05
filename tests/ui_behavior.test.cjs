@@ -789,3 +789,48 @@ test('mobile bottom-sheet backdrop and dashboard KPI ring update cleanly', async
     app.run("updateChildNameDisplay('An')");
     assert.equal(app.nodes.get('childAvatarInitials').textContent, 'AN');
 });
+
+test('child transparency modals render high-contrast cards, stats, and audit entries cleanly', async () => {
+    const childApp = runtime(childScript, childHtml);
+    childApp.context.fetch = async (url) => {
+        if (url === '/api/child/today') {
+            return {
+                ok: true,
+                json: async () => ({
+                    used_minutes: 30, quota_minutes: 120, remaining_minutes: 90,
+                    apps: [{ name: 'Word.exe', minutes: 15, blocked: 0 }],
+                    websites: [{ domain: 'badsite.com', visits: 0, blocked: 2 }],
+                }),
+            };
+        }
+        if (url === '/api/child/audit-log') {
+            return {
+                ok: true,
+                json: async () => ([
+                    {
+                        ts: '2026-12-03T13:33:14Z',
+                        action: 'screen_view_requested',
+                        action_label: 'Yêu cầu xem màn hình (cần trẻ đồng ý)',
+                        actor_role: 'parent',
+                        actor_name: 'Phụ huynh',
+                        new_value: '{"minutes": 15}',
+                    },
+                ]),
+            };
+        }
+        return { ok: true, json: async () => ({}) };
+    };
+
+    await childApp.run('openTodayActivityModal()');
+    assert.equal(childApp.nodes.get('todayStatUsed').innerText, '30 phút');
+    assert.equal(childApp.nodes.get('todayStatQuota').innerText, '120 phút');
+    assert.equal(childApp.nodes.get('todayStatRemain').innerText, '90 phút');
+    assert.equal(childApp.nodes.get('todayModalProgressBar').style.width, '25%');
+    assert.match(childApp.nodes.get('todayAppsList').innerHTML, /ogk-activity-item/);
+    assert.match(childApp.nodes.get('todayWebsitesList').innerHTML, /is-blocked/);
+
+    await childApp.run('openAuditLogModal()');
+    assert.equal(childApp.nodes.get('auditCountBadge').innerText, '1 mục');
+    assert.match(childApp.nodes.get('childAuditList').innerHTML, /ogk-audit-item/);
+    assert.match(childApp.nodes.get('childAuditList').innerHTML, /15 phút/);
+});

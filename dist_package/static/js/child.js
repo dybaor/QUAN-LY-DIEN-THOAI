@@ -1665,20 +1665,84 @@ async function openTodayActivityModal() {
     const res = await fetch('/api/child/today');
     if (!res.ok) return;
     const data = await res.json();
-    document.getElementById('todaySummaryText').innerText =
-      `Hôm nay em đã dùng máy ${data.used_minutes} phút trên tổng ${data.quota_minutes} phút, còn ${data.remaining_minutes} phút.`;
-    const item = (icon, title, detail, blocked) =>
-      `<li class="flex justify-between bg-slate-800/60 rounded-xl px-3 py-2"><span>${icon} ${escapeHtml(title)}</span><span class="${blocked ? 'text-rose-300' : 'text-slate-300'}">${detail}</span></li>`;
-    document.getElementById('todayAppsList').innerHTML = data.apps.map(app =>
-      item('🧩', app.name, app.blocked ? `bị chặn ${app.blocked} lần` : `${Math.round(app.minutes)} phút`, app.blocked)).join('')
-      || '<li class="text-slate-400 italic">Chưa dùng ứng dụng nào.</li>';
-    document.getElementById('todayWebsitesList').innerHTML = data.websites.map(site =>
-      item('🌐', site.domain, site.blocked ? `bị chặn ${site.blocked} lần` : `${site.visits} lượt`, site.blocked)).join('')
-      || '<li class="text-slate-400 italic">Chưa vào trang web nào.</li>';
+    const usedMin = Math.max(0, Number(data.used_minutes || 0));
+    const quotaMin = Math.max(0, Number(data.quota_minutes || 0));
+    const remainMin = Math.max(0, Number(data.remaining_minutes || 0));
+
+    const summaryEl = document.getElementById('todaySummaryText');
+    if (summaryEl) {
+      summaryEl.innerText =
+        `Hôm nay em đã dùng máy ${usedMin} phút trên tổng ${quotaMin} phút, còn ${remainMin} phút.`;
+    }
+    const statUsed = document.getElementById('todayStatUsed');
+    const statQuota = document.getElementById('todayStatQuota');
+    const statRemain = document.getElementById('todayStatRemain');
+    const barEl = document.getElementById('todayModalProgressBar');
+    if (statUsed) statUsed.innerText = `${usedMin} phút`;
+    if (statQuota) statQuota.innerText = `${quotaMin} phút`;
+    if (statRemain) statRemain.innerText = `${remainMin} phút`;
+    if (barEl) {
+      const pct = quotaMin > 0 ? Math.min(100, Math.round((usedMin / quotaMin) * 100)) : 100;
+      barEl.style.width = `${pct}%`;
+    }
+
+    const apps = Array.isArray(data.apps) ? data.apps : [];
+    const websites = Array.isArray(data.websites) ? data.websites : [];
+    const appsCount = document.getElementById('todayAppsCount');
+    const websCount = document.getElementById('todayWebsCount');
+    if (appsCount) appsCount.innerText = String(apps.length);
+    if (websCount) websCount.innerText = String(websites.length);
+
+    const item = (icon, title, detail, blocked) => `
+      <li class="ogk-activity-item">
+        <div class="ogk-activity-left">
+          <span class="ogk-activity-icon" aria-hidden="true">${icon}</span>
+          <span class="ogk-activity-name">${escapeHtml(title)}</span>
+        </div>
+        <span class="ogk-status-pill ${blocked ? 'is-blocked' : 'is-ok'}">${escapeHtml(detail)}</span>
+      </li>`;
+
+    document.getElementById('todayAppsList').innerHTML = apps.map(app =>
+      item('🧩', app.name, app.blocked ? `Bị chặn ${app.blocked} lần` : `${Math.round(app.minutes)} phút`, app.blocked)).join('')
+      || '<li class="ogk-empty-card">Hôm nay chưa ghi nhận ứng dụng nào.</li>';
+    document.getElementById('todayWebsitesList').innerHTML = websites.map(site =>
+      item('🌐', site.domain, site.blocked ? `Bị chặn ${site.blocked} lần` : `${site.visits} lượt`, site.blocked)).join('')
+      || '<li class="ogk-empty-card">Hôm nay chưa truy cập trang web nào.</li>';
   } catch (e) {}
 }
 
 function closeTodayActivityModal() { closeModalById('todayActivityModal'); }
+
+function _auditMetaForAction(action) {
+  const a = String(action || '');
+  if (a.includes('screen_view')) return { icon: '🖥️', tone: 'tone-info' };
+  if (a.includes('locked') || a.includes('blocked') || a.includes('tamper') || a.includes('purged') || a.includes('removed') || a.includes('missing')) {
+    return { icon: '🔒', tone: 'tone-danger' };
+  }
+  if (a.includes('time_') || a.includes('request_') || a.includes('pause')) {
+    return { icon: '⏱️', tone: 'tone-warn' };
+  }
+  if (a.includes('paired')) return { icon: '🔗', tone: '' };
+  if (a.includes('policy')) return { icon: '🛡️', tone: '' };
+  return { icon: '📝', tone: '' };
+}
+
+function _auditDetailSummary(entry) {
+  if (!entry || !entry.new_value) return '';
+  try {
+    const obj = JSON.parse(entry.new_value);
+    if (obj && typeof obj === 'object') {
+      const parts = [];
+      if (obj.minutes !== undefined) parts.push(`${obj.minutes} phút`);
+      if (obj.delta_minutes !== undefined) parts.push(`${obj.delta_minutes > 0 ? '+' : ''}${obj.delta_minutes} phút`);
+      if (obj.device) parts.push(String(obj.device));
+      if (obj.name) parts.push(String(obj.name));
+      if (obj.reason) parts.push(String(obj.reason));
+      if (parts.length) return parts.join(' · ');
+    }
+  } catch (_) {}
+  return '';
+}
 
 async function openAuditLogModal() {
   openModalById('auditLogModal');
@@ -1686,11 +1750,28 @@ async function openAuditLogModal() {
     const res = await fetch('/api/child/audit-log');
     if (!res.ok) return;
     const entries = await res.json();
-    document.getElementById('childAuditList').innerHTML = entries.map(entry => `
-      <li class="bg-slate-800/60 rounded-xl px-3 py-2">
-        <div class="font-bold text-white">${escapeHtml(entry.action_label)}</div>
-        <div class="text-xs text-slate-400">${new Date(entry.ts).toLocaleString('vi-VN')} · ${escapeHtml(entry.actor_name || (entry.actor_role === 'child-view' ? 'Em' : 'Ba mẹ'))}</div>
-      </li>`).join('') || '<li class="text-slate-400 italic">Ba mẹ chưa thay đổi gì.</li>';
+    const list = Array.isArray(entries) ? entries : [];
+    const badge = document.getElementById('auditCountBadge');
+    if (badge) badge.innerText = `${list.length} mục`;
+
+    document.getElementById('childAuditList').innerHTML = list.map(entry => {
+      const meta = _auditMetaForAction(entry.action);
+      const detail = _auditDetailSummary(entry);
+      const actor = entry.actor_name || (entry.actor_role === 'child-view' ? 'Em' : 'Ba mẹ');
+      const timeStr = entry.ts ? new Date(entry.ts).toLocaleString('vi-VN') : '';
+      return `
+        <li class="ogk-audit-item ${meta.tone}">
+          <span class="ogk-audit-icon" aria-hidden="true">${meta.icon}</span>
+          <div class="ogk-audit-body">
+            <div class="ogk-audit-title">${escapeHtml(entry.action_label || entry.action)}</div>
+            ${detail ? `<div class="ogk-audit-detail">${escapeHtml(detail)}</div>` : ''}
+            <div class="ogk-audit-meta">
+              <span>🕒 ${escapeHtml(timeStr)}</span>
+              <span class="ogk-actor-chip">${escapeHtml(actor)}</span>
+            </div>
+          </div>
+        </li>`;
+    }).join('') || '<li class="ogk-empty-card">Ba mẹ chưa có thay đổi nào gần đây.</li>';
   } catch (e) {}
 }
 

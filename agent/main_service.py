@@ -196,6 +196,7 @@ class AgentEngine:
         raw_offline = local_cache.offline_days()
         self.enforcer.offline_days = float(raw_offline) if isinstance(raw_offline, (int, float)) else 0.0
         status = self.enforcer.evaluate(policy, used_seconds, now)
+        status["server_online"] = bool(ws_client.is_online)
         self.bridge.publish_status(status)
         should_lock = status.get("schedule_lock") or status.get("quota_lock")
         if not should_lock or (state and state.get("locked") is True):
@@ -269,7 +270,7 @@ def run_debug():
     print("=" * 65)
     if not local_cache.is_enrolled:
         print("[!] Máy chưa ghép đôi. Chạy: python main_service.py enroll <MÃ> (mã tạo trên dashboard phụ huynh).")
-    engine = AgentEngine(LocalBridge(TrayApp().start_in_thread()))
+    engine = AgentEngine(LocalBridge(TrayApp().start_in_thread(with_hud=True)))
     try:
         engine.run(lambda: False)
     except KeyboardInterrupt:

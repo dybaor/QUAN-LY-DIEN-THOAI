@@ -46,6 +46,20 @@ def seconds_until_blocked(matrix: str, now: datetime.datetime) -> int:
     return UNLIMITED
 
 
+def next_schedule_label(matrix: str, now: datetime.datetime) -> str:
+    """Mô tả ngắn mốc thay đổi khung giờ tiếp theo trong lịch tuần 7x48."""
+    expanded = expand_schedule(matrix)
+    slot = schedule_slot(now)
+    current = expanded[slot]
+    for step in range(1, SLOTS_PER_DAY + 1):
+        if expanded[(slot + step) % len(expanded)] != current:
+            base_slot_start = now.replace(minute=(now.minute // 30) * 30, second=0, microsecond=0)
+            change_at = base_slot_start + datetime.timedelta(minutes=30 * step)
+            hhmm = change_at.strftime("%H:%M")
+            return f"Được dùng đến {hhmm}" if current == "1" else f"Giờ nghỉ đến {hhmm}"
+    return "Cả ngày đang mở" if current == "1" else "Đang nghỉ cả ngày"
+
+
 def is_paused(policy: dict, now_utc: Optional[datetime.datetime] = None) -> bool:
     value = (policy or {}).get("paused_until")
     if not value:
@@ -132,15 +146,25 @@ class TimeEnforcer:
                 self._lock(reason, record=False)
                 return {"state": "locked", "reason": reason, **expiry_extra}
 
+        quota_sec = quota_seconds(policy, now)
+        remaining_quota = quota_sec - used_seconds
+        base_info = {
+            "child_name": policy.get("child_name") or "",
+            "quota_min": quota_sec // 60,
+            "used_min": int(used_seconds) // 60,
+            "used_sec": max(0, int(used_seconds)),
+            "remaining_min": max(0, remaining_quota) // 60,
+            "remaining_sec": max(0, int(remaining_quota)),
+            "next_schedule_text": next_schedule_label(policy.get("schedule_matrix", ""), now),
+        }
+
         if is_paused(policy):
             self.reset()
-            return {"state": "paused", "paused": True, **expiry_extra}
+            return {**base_info, "state": "paused", "paused": True, **expiry_extra}
 
-        remaining_quota = quota_seconds(policy, now) - used_seconds
         until_block = seconds_until_blocked(policy.get("schedule_matrix", ""), now)
         status = {
-            "remaining_min": max(0, remaining_quota) // 60,
-            "used_min": used_seconds // 60,
+            **base_info,
             "schedule_lock": until_block == 0,
             **expiry_extra,
             **self._quota_status(remaining_quota),

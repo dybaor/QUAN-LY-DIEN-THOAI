@@ -9,7 +9,7 @@
     <!-- Tailwind CSS CDN để hỗ trợ layout nhanh chóng -->
     <script src="https://cdn.tailwindcss.com"></script>
     <link rel="stylesheet" href="/static/css/child.css">
-    <link rel="stylesheet" href="/static/css/ui.css?v=mobile4">
+    <link rel="stylesheet" href="/static/css/ui.css?v=mobile5">
     <style>
         @keyframes loadingBar {
             0% { transform: translateX(-100%); }
@@ -286,39 +286,90 @@
     <!-- ========================================================================= -->
 
     <!-- MÀN HÌNH MINH BẠCH: HÔM NAY EM ĐÃ DÙNG GÌ -->
-    <div id="todayActivityModal" class="fixed inset-0 z-[88888] bg-slate-950/80 backdrop-blur-md hidden items-center justify-center p-3 sm:p-4">
-        <div class="glass-panel max-w-lg w-full p-5 sm:p-6 space-y-4 max-h-[85dvh] overflow-y-auto relative">
-            <button onclick="closeTodayActivityModal()" class="absolute top-4 right-4 text-slate-300 bg-slate-800 w-8 h-8 rounded-full" title="Đóng (Esc)">✕</button>
-            <h3 class="text-xl font-black text-white">📋 Hôm nay em đã dùng gì</h3>
-            <p id="todaySummaryText" class="text-slate-300 text-sm">Đang tải…</p>
-            <div>
-                <h4 class="text-xs uppercase tracking-wider text-slate-400 font-bold mb-2">Ứng dụng</h4>
-                <ul id="todayAppsList" class="space-y-1.5 text-sm"></ul>
+    <div id="todayActivityModal" class="ogk-child-modal fixed inset-0 z-[88888] hidden items-center justify-center p-3 sm:p-4">
+        <div class="ogk-child-modal-card max-w-lg w-full p-5 sm:p-6 space-y-4 max-h-[85dvh] overflow-y-auto relative">
+            <div class="ogk-modal-header">
+                <div class="ogk-modal-title-wrap">
+                    <div class="ogk-modal-icon-badge" aria-hidden="true">📋</div>
+                    <div>
+                        <h3 class="ogk-modal-title">Hôm nay em đã dùng gì</h3>
+                        <p class="ogk-modal-subtitle">Thống kê minh bạch thời gian & nội dung trong ngày</p>
+                    </div>
+                </div>
+                <button onclick="closeTodayActivityModal()" class="ogk-modal-close-btn" title="Đóng (Esc)" aria-label="Đóng">✕</button>
             </div>
-            <div>
-                <h4 class="text-xs uppercase tracking-wider text-slate-400 font-bold mb-2">Trang web</h4>
-                <ul id="todayWebsitesList" class="space-y-1.5 text-sm"></ul>
+
+            <div class="ogk-today-hero">
+                <p id="todaySummaryText" class="ogk-today-summary-text">Đang tải dữ liệu hôm nay…</p>
+                <div class="ogk-today-stats">
+                    <div class="ogk-today-stat">
+                        <span class="ogk-today-stat-label">Đã dùng</span>
+                        <span id="todayStatUsed" class="ogk-today-stat-val is-muted">—</span>
+                    </div>
+                    <div class="ogk-today-stat">
+                        <span class="ogk-today-stat-label">Hạn mức</span>
+                        <span id="todayStatQuota" class="ogk-today-stat-val is-muted">—</span>
+                    </div>
+                    <div class="ogk-today-stat">
+                        <span class="ogk-today-stat-label">Còn lại</span>
+                        <span id="todayStatRemain" class="ogk-today-stat-val">—</span>
+                    </div>
+                </div>
+                <div class="ogk-today-progress-track">
+                    <div id="todayModalProgressBar" class="ogk-today-progress-fill"></div>
+                </div>
             </div>
-            <p class="text-[11px] text-slate-500">OGK chỉ ghi tên ứng dụng và tên trang web, không ghi nội dung em xem hay gõ.</p>
+
+            <div class="ogk-today-section">
+                <div class="ogk-today-section-head">
+                    <h4 class="ogk-today-section-title">Ứng dụng</h4>
+                    <span id="todayAppsCount" class="ogk-count-pill">0</span>
+                </div>
+                <ul id="todayAppsList" class="space-y-2 text-sm"></ul>
+            </div>
+
+            <div class="ogk-today-section">
+                <div class="ogk-today-section-head">
+                    <h4 class="ogk-today-section-title">Trang web</h4>
+                    <span id="todayWebsCount" class="ogk-count-pill">0</span>
+                </div>
+                <ul id="todayWebsitesList" class="space-y-2 text-sm"></ul>
+            </div>
+
+            <div class="ogk-privacy-note">
+                🛡️ OGK chỉ ghi tên ứng dụng và tên miền chính, tuyệt đối không lưu nội dung em xem hay gõ.
+            </div>
         </div>
     </div>
 
     <!-- NHẬT KÝ THAY ĐỔI CỦA BA MẸ (NT5) -->
-    <div id="auditLogModal" class="fixed inset-0 z-[88888] bg-slate-950/80 backdrop-blur-md hidden items-center justify-center p-3 sm:p-4">
-        <div class="glass-panel max-w-lg w-full p-5 sm:p-6 space-y-4 max-h-[85dvh] overflow-y-auto relative">
-            <button onclick="closeAuditLogModal()" class="absolute top-4 right-4 text-slate-300 bg-slate-800 w-8 h-8 rounded-full" title="Đóng (Esc)">✕</button>
-            <h3 class="text-xl font-black text-white">📜 Ba mẹ đã thay đổi gì</h3>
-            <ul id="childAuditList" class="space-y-2 text-sm"></ul>
+    <div id="auditLogModal" class="ogk-child-modal fixed inset-0 z-[88888] hidden items-center justify-center p-3 sm:p-4">
+        <div class="ogk-child-modal-card max-w-lg w-full p-5 sm:p-6 space-y-4 max-h-[85dvh] overflow-y-auto relative">
+            <div class="ogk-modal-header">
+                <div class="ogk-modal-title-wrap">
+                    <div class="ogk-modal-icon-badge" aria-hidden="true">📜</div>
+                    <div>
+                        <h3 class="ogk-modal-title">Ba mẹ đã thay đổi gì</h3>
+                        <p class="ogk-modal-subtitle">Mọi điều chỉnh cài đặt đều hiển thị công khai để em cùng biết</p>
+                    </div>
+                </div>
+                <button onclick="closeAuditLogModal()" class="ogk-modal-close-btn" title="Đóng (Esc)" aria-label="Đóng">✕</button>
+            </div>
+            <div class="flex items-center justify-between text-xs text-slate-500 px-1">
+                <span>Nhật ký hoạt động gần nhất</span>
+                <span id="auditCountBadge" class="ogk-count-pill">0 mục</span>
+            </div>
+            <ul id="childAuditList" class="space-y-2.5 text-sm"></ul>
         </div>
     </div>
 
     <!-- NHẮC NGHỈ MẮT 20-20-20 -->
-    <div id="eyeBreakModal" class="fixed inset-0 z-[88888] bg-slate-950/70 backdrop-blur-sm hidden items-center justify-center p-4">
-        <div class="glass-panel max-w-sm w-full p-6 text-center space-y-3">
+    <div id="eyeBreakModal" class="ogk-child-modal fixed inset-0 z-[88888] hidden items-center justify-center p-4">
+        <div class="ogk-child-modal-card max-w-sm w-full p-6 text-center space-y-3">
             <div class="text-5xl">👀</div>
-            <h3 class="text-lg font-black text-white">Nghỉ mắt một chút nhé!</h3>
-            <p class="text-slate-300 text-sm">Em đã nhìn màn hình 20 phút. Hãy nhìn một vật cách xa khoảng 6 mét trong <span id="eyeBreakSeconds">20</span> giây.</p>
-            <button onclick="closeEyeBreakModal()" class="bg-cyan-600 hover:bg-cyan-500 text-white font-bold py-2 px-5 rounded-xl text-sm">Em đã nghỉ xong</button>
+            <h3 class="ogk-modal-title">Nghỉ mắt một chút nhé!</h3>
+            <p class="ogk-modal-subtitle text-sm">Em đã nhìn màn hình 20 phút. Hãy nhìn một vật cách xa khoảng 6 mét trong <span id="eyeBreakSeconds" class="font-bold text-teal-700">20</span> giây.</p>
+            <button onclick="closeEyeBreakModal()" class="bg-teal-700 hover:bg-teal-800 text-white font-bold py-2.5 px-5 rounded-xl text-sm">Em đã nghỉ xong</button>
         </div>
     </div>
     <div id="requestTimeModal" class="fixed inset-0 z-[88888] bg-slate-950/80 backdrop-blur-md hidden items-center justify-center p-4">
@@ -509,7 +560,7 @@
 
     <!-- Nạp script logic chính của trang con -->
     <script src="/static/js/time-timeline.js"></script>
-    <script src="/static/js/child.js?v=fullscreen"></script>
+    <script src="/static/js/child.js?v=clarity1"></script>
 </body>
 </html>
 

@@ -126,3 +126,45 @@ def test_offline_policy_expiry_modes_and_tooltip(tmp_path, monkeypatch):
     monkeypatch.setattr(settings, "OFFLINE_EXPIRY_MODE", "fail_open")
     st_open = TimeEnforcer(MagicMock(), lambda *a: None).evaluate(policy, 600, now, offline_days=8.0)
     assert st_open["state"] == "offline_fail_open" and st_open["offline_expired"] is True
+
+
+def test_hud_widget_view_model_schedule_and_cooldown():
+    from enforcer import next_schedule_label
+    from hud_widget import ChildHudWidget, format_countdown, hud_view_model
+
+    assert format_countdown(3665) == "01:01:05"
+    assert format_countdown(125) == "02:05"
+    assert format_countdown(None) == "--:--"
+
+    now = datetime.datetime(2040, 1, 2, 20, 0, 0)  # Thứ 2 20:00 (slot 40)
+    matrix = list("1" * 336)
+    for slot in range(43, 48):  # Khóa từ 21:30
+        matrix[slot] = "0"
+    assert next_schedule_label("".join(matrix), now) == "Được dùng đến 21:30"
+
+    vm = hud_view_model({
+        "child_name": "Bé Hà",
+        "quota_min": 120,
+        "used_min": 15,
+        "remaining_min": 105,
+        "remaining_sec": 6300,
+        "server_online": True,
+        "next_schedule_text": "Được dùng đến 21:30",
+    })
+    assert vm["title"] == "Bé Hà · OGK"
+    assert vm["timer_text"] == "01:45:00"
+    assert vm["badge_text"] == "Hoạt động"
+    assert "Đã kết nối" in vm["conn_text"]
+
+    grace_vm = hud_view_model({"quota_grace_left": 45, "quota_min": 120, "used_min": 120})
+    assert grace_vm["urgent_grace"] is True and grace_vm["timer_text"] == "00:45"
+
+    calls = []
+    hud = ChildHudWidget(on_request_time=lambda: calls.append("req"), on_open_portal=lambda: calls.append("portal"))
+    hud._handle_request_click()
+    hud._handle_request_click()  # Chặn spam trong 30 giây
+    assert calls == ["req"]
+    hud.update_status({"quota_grace_left": 30})
+    assert hud._collapsed is False
+    hud.toggle_collapse()
+    assert hud._collapsed is True
