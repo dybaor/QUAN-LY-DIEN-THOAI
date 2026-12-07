@@ -8,7 +8,7 @@
     <script src="https://cdn.tailwindcss.com"></script>
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
     <script src="/static/js/app.js"></script>
-    <link rel="stylesheet" href="/static/css/ui.css?v=mobile4">
+    <link rel="stylesheet" href="/static/css/ui.css?v=liquid1">
     <script src="/static/js/time-timeline.js"></script>
     <style>
         .slot-cell {
@@ -243,60 +243,116 @@
         </div>
     </header>
 
-    <!-- Main Content Container (Cuộn mượt mà, tối ưu Split-Screen 50/50) -->
-    <main class="max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 space-y-6">
+    <!-- Main Content Container (Modern SaaS Bento App Shell) -->
+    <main class="ogk-main-shell max-w-[1440px] w-full mx-auto px-4 sm:px-6 py-6 space-y-5">
 
-        <!-- Top Header: Tinh giản chỉ hiển thị Tên bé, Trạng thái & Device ID -->
-        <section class="bg-white rounded-2xl p-4 shadow-sm border border-slate-200/80 flex items-center justify-between">
+        <!-- Top Profile & Device Hero Banner -->
+        <section class="bg-white rounded-3xl px-5 py-4 shadow-sm border border-slate-200/80 flex flex-wrap items-center justify-between gap-4">
             <div class="flex items-center space-x-3.5">
-                <div id="childAvatarInitials" aria-hidden="true"
-                    class="ogk-child-avatar w-11 h-11 rounded-2xl flex items-center justify-center font-extrabold text-sm tracking-tight flex-shrink-0">
-                    BY
+                <div aria-hidden="true"
+                    class="ogk-fb-avatar w-12 h-12 rounded-full flex items-center justify-center flex-shrink-0 overflow-hidden">
+                    <svg viewBox="0 0 40 40" class="w-full h-full" fill="none" xmlns="http://www.w3.org/2000/svg">
+                        <circle cx="20" cy="15.5" r="6.8" fill="#ffffff"/>
+                        <path d="M6.5 38c1.6-7.6 6.8-11.8 13.5-11.8S31.9 30.4 33.5 38" fill="#ffffff"/>
+                    </svg>
+                    <span id="childAvatarInitials" class="sr-only">BY</span>
                 </div>
                 <div>
-                    <div class="flex items-center space-x-2.5">
+                    <div class="flex flex-wrap items-center gap-2.5">
                         <h1 class="text-xl font-black text-slate-900 tracking-tight">Hôm nay của <span id="parentChildNameDisplay"><span id="childNameHeader">Bé yêu</span></span></h1>
                         <span id="deviceStatusBadge" class="text-xs px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-bold border border-emerald-200 flex items-center space-x-1">
                             <span id="deviceStatusDot" class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
                             <span id="deviceStatusText">Trực tuyến</span>
                         </span>
                     </div>
-                    <p class="text-xs text-slate-400 mt-0.5 flex items-center space-x-2">
+                    <p class="text-xs text-slate-500 mt-1 flex flex-wrap items-center gap-2">
                         <span id="pauseBadge" hidden class="text-sky-700 font-bold">⏸️ Đang tạm nghỉ giới hạn</span>
-                        <span class="text-teal-600 font-semibold" id="deviceGuidDisplay">Thiết bị đang đồng bộ</span>
+                        <span class="text-teal-700 font-semibold" id="deviceGuidDisplay">Thiết bị đang đồng bộ</span>
                         <span>•</span>
                         <span>Chính sách v<span id="policyVersionBadge">1</span></span>
                     </p>
                 </div>
             </div>
+            <div class="hidden sm:flex items-center gap-2">
+                <button type="button" onclick="switchDashboardTab('schedule')" class="px-3.5 py-2 rounded-xl text-xs font-bold bg-slate-100 hover:bg-slate-200 text-slate-700 transition">📅 Lịch biểu</button>
+                <button type="button" onclick="switchDashboardTab('apps')" class="px-3.5 py-2 rounded-xl text-xs font-bold bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 transition">🛡️ Web &amp; App</button>
+            </div>
         </section>
 
+        <!-- 4 Thẻ KPI Bento Tóm tắt nhanh -->
         <section class="kpi-glance-strip" aria-label="Tóm tắt nhanh">
-            <a href="#overview" class="kpi-pill">
-                <span class="kpi-pill-label">⏳ Còn hôm nay</span>
-                <span class="kpi-pill-val" id="kpiRemainMin">--</span>
+            <a href="#overview" data-tab="overview" class="kpi-pill">
+                <span class="kpi-pill-icon bg-emerald-50 text-emerald-600 border border-emerald-100">⏳</span>
+                <span class="kpi-pill-body">
+                    <span class="kpi-pill-label">Còn hôm nay</span>
+                    <span class="kpi-pill-val" id="kpiRemainMin">--</span>
+                </span>
             </a>
-            <a href="#reports" class="kpi-pill">
-                <span class="kpi-pill-label">🛡️ Đã chặn (7N)</span>
-                <span class="kpi-pill-val" id="kpiBlockedTotal">0</span>
+            <a href="#reports" data-tab="reports" class="kpi-pill">
+                <span class="kpi-pill-icon bg-rose-50 text-rose-600 border border-rose-100">🛡️</span>
+                <span class="kpi-pill-body">
+                    <span class="kpi-pill-label">Đã chặn (7N)</span>
+                    <span class="kpi-pill-val" id="kpiBlockedTotal">0</span>
+                </span>
             </a>
-            <a href="#overview" class="kpi-pill">
-                <span class="kpi-pill-label">🙋 Yêu cầu giờ</span>
-                <span class="kpi-pill-val" id="kpiPendingReqs">0</span>
+            <a href="#overview" data-tab="overview" class="kpi-pill">
+                <span class="kpi-pill-icon bg-amber-50 text-amber-600 border border-amber-100">🙋</span>
+                <span class="kpi-pill-body">
+                    <span class="kpi-pill-label">Yêu cầu giờ</span>
+                    <span class="kpi-pill-val" id="kpiPendingReqs">0</span>
+                </span>
             </a>
-            <a href="#device" class="kpi-pill">
-                <span class="kpi-pill-label">📋 Chính sách</span>
-                <span class="kpi-pill-val" id="kpiPolicyVer">v1</span>
+            <a href="#settings" data-tab="settings" class="kpi-pill">
+                <span class="kpi-pill-icon bg-sky-50 text-sky-600 border border-sky-100">📋</span>
+                <span class="kpi-pill-body">
+                    <span class="kpi-pill-label">Chính sách</span>
+                    <span class="kpi-pill-val" id="kpiPolicyVer">v1</span>
+                </span>
             </a>
         </section>
 
-        <nav class="section-nav" aria-label="Điều hướng quản lý">
-            <a href="#overview" class="is-active">Tổng quan</a><a href="#schedule">Thời gian biểu</a>
-            <a href="#apps">Ứng dụng & Web</a><a href="#reports">Báo cáo</a><a href="#activity">Hoạt động</a><a href="#audit">Nhật ký thay đổi</a><a href="#device">Thiết bị</a><a href="#settings">Cài đặt</a>
-        </nav>
+        <!-- BỐ CỤC SAAS APP SHELL: SIDEBAR TRÁI + NỘI DUNG BENTO BÊN PHẢI -->
+        <div class="ogk-app-shell">
+            <aside class="ogk-sidebar" aria-label="Menu quản lý phụ huynh">
+                <div class="ogk-side-title">Không gian quản lý</div>
+                <button type="button" data-tab="overview" class="ogk-side-link is-active">
+                    <span class="ogk-side-icon">🏠</span><span>Tổng quan &amp; Giám sát</span>
+                </button>
+                <button type="button" data-tab="schedule" class="ogk-side-link">
+                    <span class="ogk-side-icon">📅</span><span>Thời gian biểu</span>
+                </button>
+                <button type="button" data-tab="apps" class="ogk-side-link">
+                    <span class="ogk-side-icon">🛡️</span><span>Ứng dụng &amp; Web</span>
+                </button>
+                <button type="button" data-tab="reports" class="ogk-side-link">
+                    <span class="ogk-side-icon">📊</span><span>Báo cáo &amp; Biểu đồ</span>
+                </button>
+                <button type="button" data-tab="logs" class="ogk-side-link">
+                    <span class="ogk-side-icon">📜</span><span>Hoạt động &amp; Nhật ký</span>
+                </button>
+                <button type="button" data-tab="settings" class="ogk-side-link">
+                    <span class="ogk-side-icon">⚙️</span><span>Thiết bị &amp; Cài đặt</span>
+                </button>
+                <div class="border-t border-slate-100 my-1"></div>
+                <button type="button" data-tab="all" class="ogk-side-link">
+                    <span class="ogk-side-icon">🗂️</span><span>Xem toàn trang</span>
+                </button>
+            </aside>
 
-        <!-- BỐ CỤC CHÍNH (RESPONSIVE GRID: XẾP CHỒNG KHI CHIA ĐÔI MÀN HÌNH, 2 CỘT KHI TOÀN MÀN HÌNH) -->
-        <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start pb-12">
+            <div class="ogk-shell-content space-y-5">
+                <!-- Thanh điều hướng ngang cho Mobile / Tablet -->
+                <nav class="section-nav lg:hidden" aria-label="Điều hướng quản lý">
+                    <a href="#overview" data-tab="overview" class="is-active">Tổng quan</a>
+                    <a href="#schedule" data-tab="schedule">Thời gian biểu</a>
+                    <a href="#apps" data-tab="apps">Ứng dụng &amp; Web</a>
+                    <a href="#reports" data-tab="reports">Báo cáo</a>
+                    <a href="#activity" data-tab="logs">Nhật ký</a>
+                    <a href="#settings" data-tab="settings">Cài đặt</a>
+                    <a href="#overview" data-tab="all">Tất cả</a>
+                </nav>
+
+        <!-- BỐ CỤC CHÍNH (RESPONSIVE GRID) -->
+        <div id="workspaceGrid" class="ogk-workspace-grid grid grid-cols-1 lg:grid-cols-12 gap-6 items-start pb-12">
             <!-- CỘT TRÁI: QUẢN TRỊ, LỊCH BIỂU, APPS (lg:col-span-7) -->
             <div id="leftDashboardCol" class="lg:col-span-7 space-y-6">
 
@@ -622,7 +678,7 @@
         </section>
 
         <!-- SECTION: NHẬT KÝ TRUY CẬP THIẾT BỊ & LỊCH SỬ QUAN SÁT MÀN HÌNH -->
-        <section class="grid grid-cols-1 md:grid-cols-2 gap-6">
+        <section id="deviceLogsSection" class="grid grid-cols-1 md:grid-cols-2 gap-6">
             <!-- 1. Bảng Nhật ký Truy cập Thiết bị -->
             <div class="bg-white p-6 rounded-2xl shadow-sm border border-slate-200/80 flex flex-col justify-between">
                 <div>
@@ -851,7 +907,7 @@
                 </div>
 
                 <!-- 4. TÀI KHOẢN & DỮ LIỆU -->
-                <div class="bg-white rounded-3xl p-6 shadow-sm border border-slate-200/80 space-y-3">
+                <div id="accountSettingsCard" class="bg-white rounded-3xl p-6 shadow-sm border border-slate-200/80 space-y-3">
                     <details>
                         <summary class="font-bold text-slate-900 text-sm cursor-pointer">🔐 Đổi mật khẩu phụ huynh</summary>
                         <div class="space-y-2 mt-3">
@@ -869,6 +925,8 @@
 
             </div> <!-- /Cột phải: rightDashboardCol -->
         </div> <!-- /grid responsive -->
+            </div> <!-- /ogk-shell-content -->
+        </div> <!-- /ogk-app-shell -->
 
         <!-- Modal Phóng to Màn hình Trực tiếp (Fullscreen Lightbox) -->
         <div id="monitorFullscreenModal" class="fixed inset-0 z-[999999] bg-black/95 hidden items-center justify-center p-4 backdrop-blur-md">
@@ -960,15 +1018,36 @@
         </div>
 
         <!-- ========================================================================= -->
-        <!-- ONBOARDING GATE / AUTH MODAL (BẢO VỆ DASHBOARD PHỤ HUYNH)                 -->
+        <!-- ONBOARDING GATE / AUTH MODAL (MODERN SPLIT BENTO AUTH CARD)              -->
         <!-- ========================================================================= -->
-        <div id="onboardingModal" class="fixed inset-0 z-[9999999] bg-slate-950/85 backdrop-blur-md hidden items-center justify-center p-4">
-            <form class="bg-white rounded-3xl p-8 max-w-md w-full shadow-2xl border border-slate-200 text-center relative max-h-[95vh] overflow-y-auto"
+        <div id="onboardingModal" class="fixed inset-0 z-[9999999] bg-slate-900/75 backdrop-blur-md hidden items-center justify-center p-4">
+            <form class="ogk-auth-card max-h-[95vh] overflow-y-auto relative"
                 onsubmit="event.preventDefault(); submitOnboardingOrAuth()">
-                <img src="/static/img/ogk-logo.svg" alt="Logo Người Bạn Đồng Hành" class="w-16 h-16 rounded-2xl mx-auto mb-4 shadow-md">
-                <h2 id="onboardingTitle" class="text-2xl font-black text-slate-900 tracking-tight mb-2">Đăng nhập phụ huynh</h2>
-                <p id="onboardingDesc" class="text-slate-500 text-sm mb-6 leading-relaxed">Nhập tài khoản phụ huynh để quản lý.</p>
-                <div id="onboardingFields" class="space-y-4 text-left mb-6">
+                <div class="ogk-auth-brand">
+                    <div class="space-y-4">
+                        <div class="flex items-center space-x-3">
+                            <img src="/static/img/ogk-logo.svg" alt="Logo Người Bạn Đồng Hành" class="w-12 h-12 rounded-2xl shadow-lg bg-white/10 p-1">
+                            <div>
+                                <div class="font-black text-lg tracking-tight">OGK System</div>
+                                <div class="text-xs text-emerald-200 font-medium">Người Bạn Đồng Hành</div>
+                            </div>
+                        </div>
+                        <p class="text-sm leading-relaxed text-emerald-50/90 font-medium pt-2">
+                            Không gian quản lý thời gian &amp; an toàn trực tuyến minh bạch giữa Ba Mẹ và Con.
+                        </p>
+                    </div>
+                    <div class="space-y-3 pt-6">
+                        <div class="ogk-auth-feature"><span>⏳</span><span>Phân bổ hạn mức &amp; lịch biểu linh hoạt từng ngày.</span></div>
+                        <div class="ogk-auth-feature"><span>🛡️</span><span>Lọc nội dung web/app tức thì kèm lý do rõ ràng cho trẻ.</span></div>
+                        <div class="ogk-auth-feature"><span>💬</span><span>Nhắn tin trực tiếp 2 chiều ngay trên bảng nổi máy trẻ.</span></div>
+                    </div>
+                </div>
+                <div class="p-7 sm:p-8 text-left bg-white/75">
+                    <div class="mb-5">
+                        <h2 id="onboardingTitle" class="text-2xl font-black text-slate-900 tracking-tight mb-1">Đăng nhập phụ huynh</h2>
+                        <p id="onboardingDesc" class="text-slate-500 text-sm leading-relaxed">Nhập tài khoản phụ huynh để quản lý.</p>
+                    </div>
+                    <div id="onboardingFields" class="space-y-4 text-left mb-6">
                     <div>
                         <label class="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5" for="onboardingUsername">👤 Tên đăng nhập</label>
                         <input type="text" id="onboardingUsername" autocomplete="username" maxlength="50" class="w-full px-4 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-sm font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-teal-500 transition">
@@ -1004,9 +1083,10 @@
                 </div>
                 <p id="onboardingErrorText" class="text-xs text-rose-500 font-bold mb-4 hidden"></p>
                 <button id="btnSubmitOnboarding" type="submit"
-                    class="w-full bg-teal-600 hover:bg-teal-700 active:scale-95 text-white font-bold py-3 px-6 rounded-xl shadow-lg shadow-teal-600/30 transition text-sm">
+                    class="w-full bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 active:scale-95 text-white font-bold py-3 px-6 rounded-xl shadow-lg shadow-teal-600/25 transition text-sm">
                     <span id="onboardingSubmitText">Đăng nhập</span>
                 </button>
+                </div>
             </form>
         </div>
 
@@ -2527,27 +2607,67 @@
             if (e.key === 'Escape') toggleQuickActionsMenu(true);
         });
 
-        // Scroll-Spy cho thanh điều hướng pill trên mobile & desktop
-        (function initSectionNavSpy() {
-            const links = Array.from(document.querySelectorAll('.section-nav a[href^="#"]'));
-            if (!links.length) return;
-            const setActive = (id) => {
-                links.forEach(a => {
-                    if (a.getAttribute('href') === `#${id}`) a.classList.add('is-active');
-                    else a.classList.remove('is-active');
-                });
+        // Điều hướng SaaS App Shell (Sidebar trên Desktop + Pill Bar trên Mobile)
+        let activeDashboardTab = 'overview';
+        function setTabClass(el, cls, active) {
+            if (!el || !el.classList) return;
+            if (active) el.classList.add(cls);
+            else el.classList.remove(cls);
+        }
+        function switchDashboardTab(tab) {
+            const validTabs = ['overview', 'schedule', 'apps', 'reports', 'logs', 'settings', 'all'];
+            activeDashboardTab = validTabs.includes(tab) ? tab : 'overview';
+
+            const leftCol = document.getElementById('leftDashboardCol');
+            const rightCol = document.getElementById('rightDashboardCol');
+            const grid = document.getElementById('workspaceGrid');
+            const sectionMap = {
+                overview: ['overview', 'device'],
+                schedule: ['schedule'],
+                apps: ['apps'],
+                reports: ['reports'],
+                logs: ['activity', 'deviceLogsSection', 'audit'],
+                settings: ['settings', 'pairing', 'accountSettingsCard', 'device'],
+                all: ['overview', 'schedule', 'apps', 'reports', 'activity', 'deviceLogsSection', 'audit', 'device', 'settings', 'pairing', 'accountSettingsCard'],
             };
-            links.forEach(a => a.addEventListener('click', () => setActive(a.getAttribute('href').slice(1))));
-            if (typeof IntersectionObserver === 'function') {
-                const observer = new IntersectionObserver((entries) => {
-                    const visible = entries.filter(en => en.isIntersecting).sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top);
-                    if (visible.length) setActive(visible[0].target.id);
-                }, { rootMargin: '-25% 0px -60% 0px', threshold: 0.05 });
-                links.forEach(a => {
-                    const target = document.getElementById(a.getAttribute('href').slice(1));
-                    if (target) observer.observe(target);
+            const visibleIds = new Set(sectionMap[activeDashboardTab] || sectionMap.overview);
+
+            ['overview', 'schedule', 'apps', 'reports', 'activity', 'deviceLogsSection', 'audit', 'device', 'settings', 'pairing', 'accountSettingsCard'].forEach((id) => {
+                setTabClass(document.getElementById(id), 'ogk-tab-hidden', !visibleIds.has(id));
+            });
+
+            if (leftCol && rightCol && grid) {
+                const hasLeft = ['overview', 'schedule', 'apps', 'reports', 'logs', 'all'].includes(activeDashboardTab);
+                const hasRight = ['overview', 'settings', 'all'].includes(activeDashboardTab);
+                setTabClass(leftCol, 'ogk-tab-hidden', !hasLeft);
+                setTabClass(rightCol, 'ogk-tab-hidden', !hasRight);
+                setTabClass(grid, 'is-single-col', !(hasLeft && hasRight));
+            }
+
+            if (typeof document.querySelectorAll === 'function') {
+                Array.from(document.querySelectorAll('.ogk-side-link[data-tab], .section-nav a[data-tab]') || []).forEach((el) => {
+                    setTabClass(el, 'is-active', el.dataset?.tab === activeDashboardTab);
                 });
             }
+
+            if ((activeDashboardTab === 'reports' || activeDashboardTab === 'all') && typeof weeklyChartInstance !== 'undefined' && weeklyChartInstance) {
+                setTimeout(() => weeklyChartInstance.resize(), 40);
+            }
+            if (typeof window !== 'undefined' && typeof window.scrollTo === 'function') {
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+            }
+        }
+
+        (function initDashboardNav() {
+            if (typeof document.querySelectorAll === 'function') {
+                Array.from(document.querySelectorAll('[data-tab]') || []).forEach((el) => {
+                    el.addEventListener('click', (e) => {
+                        if (el.tagName === 'A' && e?.preventDefault) e.preventDefault();
+                        switchDashboardTab(el.dataset?.tab);
+                    });
+                });
+            }
+            switchDashboardTab('overview');
         })();
 
         // -------------------------------------------------------------

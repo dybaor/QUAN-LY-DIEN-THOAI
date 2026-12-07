@@ -834,3 +834,22 @@ test('child transparency modals render high-contrast cards, stats, and audit ent
     assert.match(childApp.nodes.get('childAuditList').innerHTML, /ogk-audit-item/);
     assert.match(childApp.nodes.get('childAuditList').innerHTML, /15 phút/);
 });
+
+test('parent dashboard SaaS shell switches visible sections cleanly across tabs', () => {
+    const app = parent();
+    assert.equal(app.nodes.get('overview').classList.contains('ogk-tab-hidden'), false);
+    assert.equal(app.nodes.get('device').classList.contains('ogk-tab-hidden'), false);
+    assert.equal(app.nodes.get('schedule').classList.contains('ogk-tab-hidden'), true);
+
+    app.run("switchDashboardTab('apps')");
+    assert.equal(app.nodes.get('apps').classList.contains('ogk-tab-hidden'), false);
+    assert.equal(app.nodes.get('overview').classList.contains('ogk-tab-hidden'), true);
+    assert.equal(app.nodes.get('rightDashboardCol').classList.contains('ogk-tab-hidden'), true);
+    assert.equal(app.nodes.get('workspaceGrid').classList.contains('is-single-col'), true);
+
+    app.run("switchDashboardTab('all')");
+    assert.equal(app.nodes.get('overview').classList.contains('ogk-tab-hidden'), false);
+    assert.equal(app.nodes.get('schedule').classList.contains('ogk-tab-hidden'), false);
+    assert.equal(app.nodes.get('apps').classList.contains('ogk-tab-hidden'), false);
+    assert.equal(app.nodes.get('workspaceGrid').classList.contains('is-single-col'), false);
+});

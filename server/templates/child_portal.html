@@ -9,7 +9,7 @@
     <!-- Tailwind CSS CDN để hỗ trợ layout nhanh chóng -->
     <script src="https://cdn.tailwindcss.com"></script>
     <link rel="stylesheet" href="/static/css/child.css">
-    <link rel="stylesheet" href="/static/css/ui.css?v=mobile5">
+    <link rel="stylesheet" href="/static/css/ui.css?v=liquid1">
     <style>
         @keyframes loadingBar {
             0% { transform: translateX(-100%); }
@@ -30,35 +30,37 @@
     <!-- MÀN HÌNH CHỜ KHỞI TẠO TỪ PHỤ HUYNH (WAITING SCREEN / SPLASH STATE)        -->
     <!-- ========================================================================= -->
     <div id="waitingScreenState" class="fixed inset-0 z-[999999] bg-slate-950 flex flex-col items-center justify-center p-6 text-center transition-all duration-700 ease-in-out">
-        <div class="relative mb-6">
-            <!-- Glowing pulse ring -->
-            <div class="absolute -inset-4 bg-gradient-to-r from-cyan-500 to-teal-400 rounded-full blur-xl opacity-40 animate-pulse"></div>
-            <div class="relative w-24 h-24 rounded-3xl bg-slate-900 border border-cyan-500/40 flex items-center justify-center p-3 shadow-2xl">
-                <img src="/static/img/ogk-logo.svg" alt="Logo Người Bạn Đồng Hành" class="w-full h-full rounded-2xl object-contain">
+        <div class="ogk-waiting-card">
+            <div class="relative mb-6">
+                <!-- Glowing pulse ring -->
+                <div class="absolute -inset-4 bg-gradient-to-r from-cyan-500 to-teal-400 rounded-full blur-xl opacity-40 animate-pulse"></div>
+                <div class="relative w-24 h-24 rounded-3xl bg-slate-900 border border-cyan-500/40 flex items-center justify-center p-3 shadow-2xl">
+                    <img src="/static/img/ogk-logo.svg" alt="Logo Người Bạn Đồng Hành" class="w-full h-full rounded-2xl object-contain">
+                </div>
             </div>
-        </div>
-        
-        <h2 class="text-2xl md:text-3xl font-black text-white tracking-tight mb-3">
-            Đang kết nối với phụ huynh...
-        </h2>
-        <p id="waitingScreenText" class="text-slate-400 text-sm md:text-base max-w-md leading-relaxed mb-8">
-            Hệ thống đang được thiết lập. Vui lòng chờ ba mẹ hoàn tất cài đặt trong giây lát...
-        </p>
 
-        <form id="pairingForm" hidden class="w-full max-w-sm space-y-3 mb-8" onsubmit="event.preventDefault(); submitPairingCode()">
-            <label for="pairingCodeInput" class="block text-sm text-slate-300">Nhập mã ghép đôi 8 ký tự ba mẹ tạo trên Dashboard</label>
-            <input id="pairingCodeInput" maxlength="8" autocomplete="off" spellcheck="false"
-                class="w-full text-center tracking-[0.4em] uppercase font-black text-2xl bg-slate-900 border border-cyan-500/40 rounded-2xl py-3 text-white">
-            <button type="submit" class="w-full bg-cyan-600 hover:bg-cyan-500 text-white font-bold py-2.5 rounded-xl">Kết nối với ba mẹ</button>
-            <p id="pairingError" class="text-rose-400 text-xs font-bold" hidden></p>
-        </form>
+            <h2 class="text-2xl md:text-3xl font-black text-white tracking-tight mb-3">
+                Đang kết nối với phụ huynh...
+            </h2>
+            <p id="waitingScreenText" class="text-slate-400 text-sm md:text-base max-w-md leading-relaxed mb-7">
+                Hệ thống đang được thiết lập. Vui lòng chờ ba mẹ hoàn tất cài đặt trong giây lát...
+            </p>
 
-        <!-- Animated Loading Bar -->
-        <div class="w-64 bg-slate-900 h-2 rounded-full overflow-hidden border border-slate-800 p-0.5">
-            <div class="bg-gradient-to-r from-cyan-400 via-teal-400 to-emerald-400 h-full rounded-full w-1/2 animate-[loadingBar_1.8s_ease-in-out_infinite]"></div>
-        </div>
-        <div class="text-[11px] text-cyan-400/80 font-mono mt-3 animate-pulse">
-            Ba mẹ đang chuẩn bị góc học tập cho con
+            <form id="pairingForm" hidden class="w-full max-w-sm space-y-3 mb-7" onsubmit="event.preventDefault(); submitPairingCode()">
+                <label for="pairingCodeInput" class="block text-sm font-semibold text-slate-300">Nhập mã ghép đôi 8 ký tự ba mẹ tạo trên Dashboard</label>
+                <input id="pairingCodeInput" maxlength="8" autocomplete="off" spellcheck="false"
+                    class="w-full text-center tracking-[0.4em] uppercase font-black text-2xl bg-slate-900 border border-cyan-500/40 rounded-2xl py-3 text-white">
+                <button type="submit" class="w-full bg-cyan-600 hover:bg-cyan-500 text-white font-bold py-2.5 rounded-xl">Kết nối với ba mẹ</button>
+                <p id="pairingError" class="text-rose-400 text-xs font-bold" hidden></p>
+            </form>
+
+            <!-- Animated Loading Bar -->
+            <div class="w-64 bg-slate-900 h-2 rounded-full overflow-hidden border border-slate-800 p-0.5">
+                <div class="bg-gradient-to-r from-cyan-400 via-teal-400 to-emerald-400 h-full rounded-full w-1/2 animate-[loadingBar_1.8s_ease-in-out_infinite]"></div>
+            </div>
+            <div class="text-[11px] text-cyan-400/80 font-mono mt-3 animate-pulse">
+                Ba mẹ đang chuẩn bị góc học tập cho con
+            </div>
         </div>
     </div>
 
@@ -132,6 +134,9 @@
         <!-- Banner Lời Chào & Thanh tìm kiếm ứng dụng thông minh -->
         <section class="child-discovery glass-panel p-6 md:p-8">
             <div class="max-w-3xl">
+                <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-bold mb-3">
+                    <span>✨</span><span>Không gian học tập an toàn</span>
+                </div>
                 <h2 class="text-2xl md:text-3xl font-black text-white tracking-tight mb-6">
                     Hôm nay, con muốn khám phá gì?
                 </h2>
@@ -164,9 +169,14 @@
                         title="Xóa tìm kiếm"
                     >✕</button>
                 </div>
-                <p id="searchSafetyHint" class="mt-2 text-xs text-slate-400">
+                <p id="searchSafetyHint" class="mt-2.5 text-xs text-slate-400">
                     🛡️ SafeSearch luôn bật. Từ khóa không phù hợp sẽ bị chặn và ba mẹ sẽ được báo ngay.
                 </p>
+                <div class="ogk-quick-chips">
+                    <span class="ogk-quick-tip-pill">🔍 Google SafeSearch an toàn</span>
+                    <span class="ogk-quick-tip-pill">⏱️ Minh bạch thời gian còn lại</span>
+                    <span class="ogk-quick-tip-pill">💬 Nhắn trực tiếp Ba Mẹ</span>
+                </div>
             </div>
 
         </section>

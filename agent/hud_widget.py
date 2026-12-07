@@ -1,9 +1,9 @@
-"""Cửa sổ nổi OGK hiện đại ở góc trên bên phải màn hình cho trẻ (minh bạch + chat 2 chiều).
+"""Cửa sổ nổi OGK phong cách Apple Liquid Glass ở góc trên bên phải màn hình cho trẻ.
 
-Thiết kế bo góc hiện đại, nền sáng thân thiện, hỗ trợ:
-- Chế độ thu gọn (mini pill) & mở rộng (card đầy đủ).
-- Đồng hồ đếm ngược, thanh tiến trình thời gian trong ngày và nút xin thêm 15 phút.
-- Khung chat trực tiếp hai chiều kiểu phòng máy giữa Ba Mẹ và Con ngay trên HUD.
+Thiết kế kính mờ bo góc hiện đại đồng bộ với giao diện Web:
+- Độ mờ xuyên thấu tự nhiên (-alpha) kết hợp cắt vùng bo góc Win32 (SetWindowRgn).
+- Viền sáng phản chiếu (specular rim), thẻ Hero đếm ngược ánh xanh ngọc và nút capsule bóng nhẹ.
+- Chế độ thu gọn (mini glass capsule) & mở rộng tích hợp chat trực tiếp 2 chiều kiểu phòng máy.
 """
 
 from collections import deque
@@ -14,12 +14,15 @@ import time
 from typing import Callable, Optional
 from uuid import uuid4
 
-FULL_WIDTH = 336
-MINI_WIDTH = 232
+FULL_WIDTH = 340
+MINI_WIDTH = 236
 MARGIN = 16
 REQUEST_COOLDOWN_SEC = 30.0
 CHAT_HISTORY_LIMIT = 40
-CHROMA_KEY = "#010203"
+GLASS_WINDOW_ALPHA = 0.94
+GLASS_OUTER_BG = "#eaf3fa"
+GLASS_CARD_BG = "#f6fbff"
+GLASS_HEADER_BG = "#e8f3fb"
 FONT_FAMILY = "Segoe UI"
 
 
@@ -36,7 +39,7 @@ def format_countdown(seconds: Optional[int]) -> str:
 
 
 def hud_view_model(status: dict) -> dict:
-    """Chuyển trạng thái từ service thành dữ liệu hiển thị cho HUD."""
+    """Chuyển trạng thái từ service thành dữ liệu hiển thị cho HUD Liquid Glass."""
     status = dict(status or {})
     child_name = (status.get("child_name") or "").strip()
     title = f"{child_name} · OGK" if child_name else "OGK Đồng Hành"
@@ -52,8 +55,8 @@ def hud_view_model(status: dict) -> dict:
     if grace_left:
         timer_text = format_countdown(grace_left)
         subtitle = f"Hết giờ · còn {grace_left}s để lưu bài"
-        badge_text, badge_fg, badge_bg = "Sắp khóa", "#b91c1c", "#fee2e2"
-        hero_bg, hero_border, timer_fg, bar_fg = "#fff1f2", "#fecdd3", "#be123c", "#ef4444"
+        badge_text, badge_fg, badge_bg = "Sắp khóa", "#be123c", "#ffe4e6"
+        hero_bg, hero_border, timer_fg, bar_fg = "#fff1f2", "#fecdd3", "#be123c", "#f43f5e"
         urgent_grace = True
     elif status.get("paused"):
         timer_text = "Tạm nghỉ"
@@ -70,14 +73,14 @@ def hud_view_model(status: dict) -> dict:
     elif status.get("quota_lock"):
         timer_text = "00:00"
         subtitle = "Đã hết thời gian hôm nay"
-        badge_text, badge_fg, badge_bg = "Hết giờ", "#b91c1c", "#fee2e2"
-        hero_bg, hero_border, timer_fg, bar_fg = "#fef2f2", "#fecaca", "#b91c1c", "#ef4444"
+        badge_text, badge_fg, badge_bg = "Hết giờ", "#be123c", "#ffe4e6"
+        hero_bg, hero_border, timer_fg, bar_fg = "#fff1f2", "#fecaca", "#be123c", "#f43f5e"
         urgent_grace = False
     elif status.get("state") == "locked":
         timer_text = "Đang khóa"
         subtitle = "Ba mẹ đang khóa thiết bị"
-        badge_text, badge_fg, badge_bg = "Đã khóa", "#b91c1c", "#fee2e2"
-        hero_bg, hero_border, timer_fg, bar_fg = "#fef2f2", "#fecaca", "#b91c1c", "#ef4444"
+        badge_text, badge_fg, badge_bg = "Đã khóa", "#be123c", "#ffe4e6"
+        hero_bg, hero_border, timer_fg, bar_fg = "#fff1f2", "#fecaca", "#be123c", "#f43f5e"
         urgent_grace = False
     elif remaining_sec is not None:
         timer_text = format_countdown(remaining_sec)
@@ -88,19 +91,19 @@ def hud_view_model(status: dict) -> dict:
             hero_bg, hero_border, timer_fg, bar_fg = "#fff7ed", "#fed7aa", "#c2410c", "#f97316"
         else:
             badge_text, badge_fg, badge_bg = "Hoạt động", "#047857", "#d1fae5"
-            hero_bg, hero_border, timer_fg, bar_fg = "#ecfdf5", "#a7f3d0", "#065f46", "#10b981"
+            hero_bg, hero_border, timer_fg, bar_fg = "#e7f8f2", "#ffffff", "#065f46", "#10b981"
         urgent_grace = False
     elif remaining_min is not None:
         timer_text = format_countdown(int(remaining_min) * 60)
         subtitle = f"Đã dùng {used_min}/{quota_min}p hôm nay" if quota_min else "Thời gian còn lại hôm nay"
         badge_text, badge_fg, badge_bg = "Hoạt động", "#047857", "#d1fae5"
-        hero_bg, hero_border, timer_fg, bar_fg = "#ecfdf5", "#a7f3d0", "#065f46", "#10b981"
+        hero_bg, hero_border, timer_fg, bar_fg = "#e7f8f2", "#ffffff", "#065f46", "#10b981"
         urgent_grace = False
     else:
         timer_text = "--:--"
         subtitle = "Đang đồng bộ chính sách..."
-        badge_text, badge_fg, badge_bg = "Đang tải", "#475569", "#f1f5f9"
-        hero_bg, hero_border, timer_fg, bar_fg = "#f8fafc", "#e2e8f0", "#334155", "#94a3b8"
+        badge_text, badge_fg, badge_bg = "Đang tải", "#475569", "#e2e8f0"
+        hero_bg, hero_border, timer_fg, bar_fg = "#eff6fb", "#ffffff", "#334155", "#94a3b8"
         urgent_grace = False
 
     if quota_min > 0 and remaining_min is not None:
@@ -111,7 +114,7 @@ def hud_view_model(status: dict) -> dict:
         progress_ratio = 1.0
 
     conn_text = "Đã kết nối" if online else "Ngoại tuyến"
-    conn_fg = "#059669" if online else "#94a3b8"
+    conn_fg = "#059669" if online else "#64748b"
     return {
         "title": title,
         "timer_text": timer_text,
@@ -156,11 +159,11 @@ def _draw_rounded_rect(canvas, x1: float, y1: float, x2: float, y2: float, r: fl
 
 
 class _RoundedPillButton:
-    """Nút bấm bo tròn vẽ trên Tk Canvas hỗ trợ hover và disable mượt."""
+    """Nút capsule Liquid Glass vẽ trên Canvas kèm viền sáng phản chiếu phía trên."""
 
     def __init__(self, parent, width: int, height: int, text: str, command: Callable[[], None],
-                 *, bg: str, hover_bg: str, fg: str, border: str = "", radius: int = 12,
-                 font_size: int = 9, bold: bool = True, surface_bg: str = "#ffffff"):
+                 *, bg: str, hover_bg: str, fg: str, border: str = "", gloss_color: str = "",
+                 radius: int = 16, font_size: int = 9, bold: bool = True, surface_bg: str = GLASS_CARD_BG):
         import tkinter as tk
         self._command = command
         self._bg = bg
@@ -178,10 +181,17 @@ class _RoundedPillButton:
             self.canvas, 1, 1, width - 2, height - 2, radius,
             fill=bg, outline=self._border, width=1,
         )
+        self._gloss_id = None
+        if gloss_color:
+            self._gloss_id = self.canvas.create_line(
+                max(8, radius), 2, max(10, width - max(8, radius)), 2,
+                fill=gloss_color, width=1,
+            )
         self._text_id = self.canvas.create_text(
             width // 2, height // 2, text=text, fill=fg, font=font,
         )
-        for tag in (self._rect_id, self._text_id):
+        items = [self._rect_id, self._text_id] + ([self._gloss_id] if self._gloss_id else [])
+        for tag in items:
             self.canvas.tag_bind(tag, "<Enter>", lambda _e: self._set_hover(True))
             self.canvas.tag_bind(tag, "<Leave>", lambda _e: self._set_hover(False))
             self.canvas.tag_bind(tag, "<Button-1>", self._on_click)
@@ -219,7 +229,7 @@ class _RoundedPillButton:
 
 
 def _apply_dwm_corner_hint(hwnd: int) -> None:
-    """Gợi ý Windows 11 bo góc phần cứng cho cửa sổ nổi (bỏ qua an toàn trên Windows cũ)."""
+    """Gợi ý Windows 11 bo góc phần cứng cho cửa sổ nổi."""
     try:
         dwmapi = ctypes.windll.dwmapi
         DWMWA_WINDOW_CORNER_PREFERENCE = 33
@@ -235,7 +245,7 @@ def _apply_dwm_corner_hint(hwnd: int) -> None:
 
 
 def _apply_round_region(hwnd: int, width: int, height: int, radius: int) -> None:
-    """Cắt vùng cửa sổ Win32 thành hình bo góc thật để không lộ góc đen trên mọi nền."""
+    """Cắt vùng cửa sổ Win32 thành hình bo góc mượt kết hợp -alpha Liquid Glass."""
     try:
         gdi32 = ctypes.windll.gdi32
         user32 = ctypes.windll.user32
@@ -247,7 +257,7 @@ def _apply_round_region(hwnd: int, width: int, height: int, radius: int) -> None
 
 
 class ChildHudWidget:
-    """Widget nổi góc trên bên phải màn hình, thiết kế bo góc + chat trực tiếp với Ba Mẹ."""
+    """Widget nổi góc trên bên phải màn hình, thiết kế Apple Liquid Glass + chat 2 chiều."""
 
     def __init__(self, on_request_time: Callable[[], None], on_open_portal: Callable[[], None],
                  on_send_chat: Optional[Callable[[dict], None]] = None):
@@ -373,9 +383,9 @@ class ChildHudWidget:
         root.title("OGK")
         root.overrideredirect(True)
         root.attributes("-topmost", True)
-        root.configure(bg=CHROMA_KEY)
+        root.configure(bg=GLASS_OUTER_BG)
         try:
-            root.attributes("-transparentcolor", CHROMA_KEY)
+            root.attributes("-alpha", GLASS_WINDOW_ALPHA)
         except tk.TclError:
             pass
 
@@ -392,44 +402,49 @@ class ChildHudWidget:
     def _build_ui(self, root) -> None:
         tk = self._tk
 
-        # ===== CHẾ ĐỘ MỞ RỘNG (CARD BO GÓC HIỆN ĐẠI + CHAT 2 CHIỀU) =====
+        # ===== CHẾ ĐỘ MỞ RỘNG (LIQUID GLASS PANEL + CHAT 2 CHIỀU) =====
         self._full_canvas = tk.Canvas(
-            root, width=FULL_WIDTH, height=468, bg=CHROMA_KEY, highlightthickness=0, bd=0,
+            root, width=FULL_WIDTH, height=474, bg=GLASS_OUTER_BG, highlightthickness=0, bd=0,
         )
+        # Lớp kính ngoài & viền sáng phản chiếu (specular rim)
         self._full_bg_id = _draw_rounded_rect(
-            self._full_canvas, 2, 2, FULL_WIDTH - 3, 465, 20,
-            fill="#ffffff", outline="#d5e2db", width=1,
+            self._full_canvas, 2, 2, FULL_WIDTH - 3, 471, 20,
+            fill=GLASS_CARD_BG, outline="#c5dce9", width=1,
         )
-        # Dải đầu bo nhẹ (nền header pastel xanh ngọc)
+        self._full_rim_id = _draw_rounded_rect(
+            self._full_canvas, 3, 3, FULL_WIDTH - 4, 470, 19,
+            fill="", outline="#ffffff", width=1,
+        )
+        # Dải đầu Liquid Glass xanh ngọc ánh sáng
         self._full_header_bg = _draw_rounded_rect(
-            self._full_canvas, 8, 8, FULL_WIDTH - 9, 54, 14,
-            fill="#f2f9f5", outline="", width=0,
+            self._full_canvas, 9, 9, FULL_WIDTH - 10, 56, 15,
+            fill=GLASS_HEADER_BG, outline="#ffffff", width=1,
         )
 
-        self._full_inner = tk.Frame(self._full_canvas, bg="#ffffff", bd=0, highlightthickness=0)
+        self._full_inner = tk.Frame(self._full_canvas, bg=GLASS_CARD_BG, bd=0, highlightthickness=0)
         self._full_win_id = self._full_canvas.create_window(
             14, 12, anchor="nw", width=FULL_WIDTH - 28, window=self._full_inner,
         )
 
         # --- Header ---
-        header = tk.Frame(self._full_inner, bg="#f2f9f5", cursor="fleur")
-        header.pack(fill="x", pady=(2, 8))
+        header = tk.Frame(self._full_inner, bg=GLASS_HEADER_BG, cursor="fleur")
+        header.pack(fill="x", pady=(2, 10))
         header.bind("<Button-1>", self._start_drag)
         header.bind("<B1-Motion>", self._on_drag)
 
-        title_col = tk.Frame(header, bg="#f2f9f5")
+        title_col = tk.Frame(header, bg=GLASS_HEADER_BG)
         title_col.pack(side="left", fill="x", expand=True, padx=(8, 4), pady=4)
         title_col.bind("<Button-1>", self._start_drag)
         title_col.bind("<B1-Motion>", self._on_drag)
 
-        title_line = tk.Frame(title_col, bg="#f2f9f5")
+        title_line = tk.Frame(title_col, bg=GLASS_HEADER_BG)
         title_line.pack(fill="x")
-        self._conn_dot = tk.Canvas(title_line, width=10, height=10, bg="#f2f9f5", highlightthickness=0)
+        self._conn_dot = tk.Canvas(title_line, width=10, height=10, bg=GLASS_HEADER_BG, highlightthickness=0)
         self._conn_dot_oval = self._conn_dot.create_oval(1, 1, 9, 9, fill="#10b981", outline="")
         self._conn_dot.pack(side="left", padx=(0, 6))
 
         self._title_lbl = tk.Label(
-            title_line, text="OGK Đồng Hành", bg="#f2f9f5", fg="#0f172a",
+            title_line, text="OGK Đồng Hành", bg=GLASS_HEADER_BG, fg="#0b1526",
             font=(FONT_FAMILY, 10, "bold"), anchor="w",
         )
         self._title_lbl.pack(side="left")
@@ -437,7 +452,7 @@ class ChildHudWidget:
         self._title_lbl.bind("<B1-Motion>", self._on_drag)
 
         self._conn_lbl = tk.Label(
-            title_col, text="Ngoại tuyến", bg="#f2f9f5", fg="#64748b",
+            title_col, text="Ngoại tuyến", bg=GLASS_HEADER_BG, fg="#64748b",
             font=(FONT_FAMILY, 8), anchor="w",
         )
         self._conn_lbl.pack(fill="x", padx=(16, 0))
@@ -450,99 +465,101 @@ class ChildHudWidget:
 
         self._collapse_btn = _RoundedPillButton(
             header, 30, 26, "—", self.toggle_collapse,
-            bg="#e2eee8", hover_bg="#cde3d8", fg="#0f172a",
-            border="#cde3d8", radius=10, font_size=9, surface_bg="#f2f9f5",
+            bg="#ffffff", hover_bg="#dbeafe", fg="#0f172a",
+            border="#cde1f0", gloss_color="#ffffff", radius=13, font_size=9, surface_bg=GLASS_HEADER_BG,
         )
         self._collapse_btn.canvas.pack(side="right", padx=(0, 6), pady=4)
 
-        # --- Hero Timer Card (vẽ bo tròn bằng Canvas) ---
+        # --- Hero Timer Card (Kính ngọc trong + viền sáng) ---
         hero_w = FULL_WIDTH - 28
         hero_h = 104
         self._hero_canvas = tk.Canvas(
-            self._full_inner, width=hero_w, height=hero_h, bg="#ffffff", highlightthickness=0, bd=0,
+            self._full_inner, width=hero_w, height=hero_h, bg=GLASS_CARD_BG, highlightthickness=0, bd=0,
         )
         self._hero_canvas.pack(fill="x", pady=(0, 8))
         self._hero_rect = _draw_rounded_rect(
-            self._hero_canvas, 1, 1, hero_w - 2, hero_h - 2, 16,
-            fill="#ecfdf5", outline="#a7f3d0", width=1,
+            self._hero_canvas, 1, 1, hero_w - 2, hero_h - 2, 18,
+            fill="#e7f8f2", outline="#ffffff", width=1,
+        )
+        self._hero_gloss_line = self._hero_canvas.create_line(
+            18, 2, hero_w - 18, 2, fill="#ffffff", width=1,
         )
         self._hero_caption_id = self._hero_canvas.create_text(
-            14, 16, anchor="w", text="THỜI GIAN CÒN LẠI", fill="#475569",
+            14, 17, anchor="w", text="THỜI GIAN CÒN LẠI", fill="#475569",
             font=(FONT_FAMILY, 8, "bold"),
         )
         self._hero_sched_id = self._hero_canvas.create_text(
-            hero_w - 14, 16, anchor="e", text="", fill="#047857",
+            hero_w - 14, 17, anchor="e", text="", fill="#047857",
             font=(FONT_FAMILY, 8, "bold"),
         )
         self._hero_timer_id = self._hero_canvas.create_text(
-            14, 48, anchor="w", text="--:--", fill="#065f46",
+            14, 49, anchor="w", text="--:--", fill="#065f46",
             font=(FONT_FAMILY, 21, "bold"),
         )
         self._hero_sub_id = self._hero_canvas.create_text(
             hero_w - 14, 52, anchor="e", text="", fill="#475569",
             font=(FONT_FAMILY, 8),
         )
-        # Thanh tiến trình bo tròn
         self._bar_x1, self._bar_x2, self._bar_y1, self._bar_y2 = 14, hero_w - 14, 80, 88
         _draw_rounded_rect(
             self._hero_canvas, self._bar_x1, self._bar_y1, self._bar_x2, self._bar_y2, 4,
-            fill="#dcfce7", outline="", width=0,
+            fill="#d4eee3", outline="#ffffff", width=1,
         )
         self._hero_bar_fill = _draw_rounded_rect(
             self._hero_canvas, self._bar_x1, self._bar_y1, self._bar_x2, self._bar_y2, 4,
             fill="#10b981", outline="", width=0,
         )
 
-        # --- Hàng 2 nút hành động bo tròn ---
-        btn_row = tk.Frame(self._full_inner, bg="#ffffff")
+        # --- Hàng 2 nút hành động Capsule Liquid Glass ---
+        btn_row = tk.Frame(self._full_inner, bg=GLASS_CARD_BG)
         btn_row.pack(fill="x", pady=(0, 8))
         half_w = (hero_w - 8) // 2
         self._req_btn = _RoundedPillButton(
             btn_row, half_w, 34, "+ Xin thêm 15p", self._handle_request_click,
-            bg="#10b981", hover_bg="#059669", fg="#ffffff", border="#059669",
-            radius=12, font_size=9, surface_bg="#ffffff",
+            bg="#0f9f76", hover_bg="#059669", fg="#ffffff", border="#0d9488",
+            gloss_color="#6ee7b7", radius=16, font_size=9, surface_bg=GLASS_CARD_BG,
         )
         self._req_btn.canvas.pack(side="left")
         self._portal_btn = _RoundedPillButton(
             btn_row, half_w, 34, "Cổng học tập", self.on_open_portal,
-            bg="#f1f5f9", hover_bg="#e2e8f0", fg="#0f172a", border="#cbd5e1",
-            radius=12, font_size=9, surface_bg="#ffffff",
+            bg="#ffffff", hover_bg="#e0f2fe", fg="#0b1526", border="#cde1f0",
+            gloss_color="#ffffff", radius=16, font_size=9, surface_bg=GLASS_CARD_BG,
         )
         self._portal_btn.canvas.pack(side="right")
 
-        # --- Khung Chat Trực Tiếp Kiểu Phòng Máy ---
+        # --- Khung Chat Trực Tiếp Kiểu Phòng Máy (Frosted Glass Box) ---
         chat_box_h = 224
+        chat_surface = "#edf5fc"
         self._chat_shell = tk.Canvas(
-            self._full_inner, width=hero_w, height=chat_box_h, bg="#ffffff", highlightthickness=0, bd=0,
+            self._full_inner, width=hero_w, height=chat_box_h, bg=GLASS_CARD_BG, highlightthickness=0, bd=0,
         )
         self._chat_shell.pack(fill="x")
         _draw_rounded_rect(
-            self._chat_shell, 1, 1, hero_w - 2, chat_box_h - 2, 16,
-            fill="#f8fafc", outline="#e2e8f0", width=1,
+            self._chat_shell, 1, 1, hero_w - 2, chat_box_h - 2, 18,
+            fill=chat_surface, outline="#ffffff", width=1,
         )
 
-        chat_inner = tk.Frame(self._chat_shell, bg="#f8fafc")
+        chat_inner = tk.Frame(self._chat_shell, bg=chat_surface)
         self._chat_shell.create_window(10, 8, anchor="nw", width=hero_w - 20, height=chat_box_h - 16, window=chat_inner)
 
-        chat_top = tk.Frame(chat_inner, bg="#f8fafc")
+        chat_top = tk.Frame(chat_inner, bg=chat_surface)
         chat_top.pack(fill="x", pady=(0, 4))
         tk.Label(
-            chat_top, text="💬 Nhắn với Ba Mẹ", bg="#f8fafc", fg="#0f172a",
+            chat_top, text="💬 Nhắn với Ba Mẹ", bg=chat_surface, fg="#0b1526",
             font=(FONT_FAMILY, 9, "bold"),
         ).pack(side="left")
         tk.Label(
-            chat_top, text="Enter để gửi", bg="#f8fafc", fg="#94a3b8",
+            chat_top, text="Enter để gửi", bg=chat_surface, fg="#64748b",
             font=(FONT_FAMILY, 8),
         ).pack(side="right")
 
-        # Vùng tin nhắn cuộn
-        msg_wrap = tk.Frame(chat_inner, bg="#f8fafc", height=112)
+        msg_wrap = tk.Frame(chat_inner, bg=chat_surface, height=112)
         msg_wrap.pack(fill="x", expand=False)
         msg_wrap.pack_propagate(False)
 
-        self._chat_scroll_canvas = tk.Canvas(msg_wrap, bg="#f8fafc", highlightthickness=0, bd=0)
+        self._chat_scroll_canvas = tk.Canvas(msg_wrap, bg=chat_surface, highlightthickness=0, bd=0)
         self._chat_scrollbar = tk.Scrollbar(msg_wrap, orient="vertical", command=self._chat_scroll_canvas.yview, width=10)
-        self._chat_list = tk.Frame(self._chat_scroll_canvas, bg="#f8fafc")
+        self._chat_list = tk.Frame(self._chat_scroll_canvas, bg=chat_surface)
         self._chat_list.bind(
             "<Configure>",
             lambda _e: self._chat_scroll_canvas.configure(scrollregion=self._chat_scroll_canvas.bbox("all")),
@@ -558,31 +575,29 @@ class ChildHudWidget:
             lambda e: self._chat_scroll_canvas.yview_scroll(int(-1 * (e.delta / 120)), "units"),
         )
 
-        # Tin nhắn gợi ý nhanh kiểu phòng máy
-        quick_row = tk.Frame(chat_inner, bg="#f8fafc")
+        quick_row = tk.Frame(chat_inner, bg=chat_surface)
         quick_row.pack(fill="x", pady=(4, 5))
-        for chip_width, chip_label in ((74, "Dạ vâng ạ"), (116, "Con học xong rồi"), (78, "Ba mẹ ơi")):
+        for chip_width, chip_label in ((76, "Dạ vâng ạ"), (116, "Con học xong rồi"), (78, "Ba mẹ ơi")):
             chip_btn = _RoundedPillButton(
                 quick_row, chip_width, 22, chip_label,
                 lambda txt=chip_label: self._send_quick_chat(txt),
-                bg="#e2e8f0", hover_bg="#cbd5e1", fg="#334155",
-                border="#cbd5e1", radius=10, font_size=8, bold=False, surface_bg="#f8fafc",
+                bg="#ffffff", hover_bg="#dbeafe", fg="#1e293b",
+                border="#d3e4f2", gloss_color="#ffffff", radius=11, font_size=8, bold=False, surface_bg=chat_surface,
             )
             chip_btn.canvas.pack(side="left", padx=(0, 4))
 
-        # Thanh nhập tin nhắn bo tròn + nút Gửi
-        input_row = tk.Frame(chat_inner, bg="#f8fafc")
+        input_row = tk.Frame(chat_inner, bg=chat_surface)
         input_row.pack(fill="x", pady=(2, 0))
 
         entry_w = hero_w - 86
-        self._entry_shell = tk.Canvas(input_row, width=entry_w, height=32, bg="#f8fafc", highlightthickness=0, bd=0)
+        self._entry_shell = tk.Canvas(input_row, width=entry_w, height=32, bg=chat_surface, highlightthickness=0, bd=0)
         self._entry_shell.pack(side="left")
         self._entry_rect = _draw_rounded_rect(
-            self._entry_shell, 1, 1, entry_w - 2, 30, 14,
+            self._entry_shell, 1, 1, entry_w - 2, 30, 15,
             fill="#ffffff", outline="#cbd5e1", width=1,
         )
         self._chat_entry = tk.Entry(
-            self._entry_shell, bg="#ffffff", fg="#94a3b8", insertbackground="#0f172a",
+            self._entry_shell, bg="#ffffff", fg="#94a3b8", insertbackground="#0b1526",
             bd=0, highlightthickness=0, font=(FONT_FAMILY, 9),
         )
         self._chat_entry.insert(0, self._chat_placeholder)
@@ -594,37 +609,40 @@ class ChildHudWidget:
 
         self._send_btn = _RoundedPillButton(
             input_row, 58, 32, "Gửi", self._on_send_clicked,
-            bg="#0ea5e9", hover_bg="#0284c7", fg="#ffffff", border="#0284c7",
-            radius=14, font_size=9, surface_bg="#f8fafc",
+            bg="#0284c7", hover_bg="#0ea5e9", fg="#ffffff", border="#0369a1",
+            gloss_color="#7dd3fc", radius=15, font_size=9, surface_bg=chat_surface,
         )
         self._send_btn.canvas.pack(side="right")
 
-        # Banner thông báo chặn web / app / xác nhận (ẩn khi không có thông báo)
         self._notice_lbl = tk.Label(
             self._full_inner, text="", bg="#fef3c7", fg="#92400e",
             font=(FONT_FAMILY, 8, "bold"), anchor="w", justify="left",
             wraplength=hero_w - 16, padx=10, pady=6,
         )
 
-        # ===== CHẾ ĐỘ THU GỌN (MINI PILL BO TRÒN) =====
+        # ===== CHẾ ĐỘ THU GỌN (MINI LIQUID GLASS CAPSULE) =====
         self._mini_canvas = tk.Canvas(
-            root, width=MINI_WIDTH, height=48, bg=CHROMA_KEY, highlightthickness=0, bd=0,
+            root, width=MINI_WIDTH, height=50, bg=GLASS_OUTER_BG, highlightthickness=0, bd=0,
         )
         self._mini_rect = _draw_rounded_rect(
-            self._mini_canvas, 2, 2, MINI_WIDTH - 3, 45, 21,
-            fill="#ffffff", outline="#cfe0d7", width=1,
+            self._mini_canvas, 2, 2, MINI_WIDTH - 3, 47, 22,
+            fill=GLASS_CARD_BG, outline="#c5dce9", width=1,
         )
-        self._mini_frame = tk.Frame(self._mini_canvas, bg="#ffffff", cursor="fleur")
-        self._mini_canvas.create_window(12, 8, anchor="nw", width=MINI_WIDTH - 24, height=32, window=self._mini_frame)
+        _draw_rounded_rect(
+            self._mini_canvas, 3, 3, MINI_WIDTH - 4, 46, 21,
+            fill="", outline="#ffffff", width=1,
+        )
+        self._mini_frame = tk.Frame(self._mini_canvas, bg=GLASS_CARD_BG, cursor="fleur")
+        self._mini_canvas.create_window(12, 9, anchor="nw", width=MINI_WIDTH - 24, height=32, window=self._mini_frame)
         self._mini_frame.bind("<Button-1>", self._start_drag)
         self._mini_frame.bind("<B1-Motion>", self._on_drag)
 
-        self._mini_dot = tk.Canvas(self._mini_frame, width=10, height=10, bg="#ffffff", highlightthickness=0)
+        self._mini_dot = tk.Canvas(self._mini_frame, width=10, height=10, bg=GLASS_CARD_BG, highlightthickness=0)
         self._mini_dot_oval = self._mini_dot.create_oval(1, 1, 9, 9, fill="#10b981", outline="")
         self._mini_dot.pack(side="left", padx=(2, 6))
 
         self._mini_lbl = tk.Label(
-            self._mini_frame, text="OGK · --:--", bg="#ffffff", fg="#0f172a",
+            self._mini_frame, text="OGK · --:--", bg=GLASS_CARD_BG, fg="#0b1526",
             font=(FONT_FAMILY, 9, "bold"), anchor="w",
         )
         self._mini_lbl.pack(side="left", fill="x", expand=True)
@@ -632,15 +650,15 @@ class ChildHudWidget:
         self._mini_lbl.bind("<B1-Motion>", self._on_drag)
 
         self._mini_unread_lbl = tk.Label(
-            self._mini_frame, text="", bg="#e0f2fe", fg="#0369a1",
+            self._mini_frame, text="", bg="#dbeafe", fg="#0369a1",
             font=(FONT_FAMILY, 8, "bold"), padx=6, pady=2, cursor="hand2",
         )
         self._mini_unread_lbl.bind("<Button-1>", lambda _e: self.toggle_collapse())
 
         self._expand_btn = _RoundedPillButton(
             self._mini_frame, 44, 24, "Mở", self.toggle_collapse,
-            bg="#ecfdf5", hover_bg="#d1fae5", fg="#047857", border="#a7f3d0",
-            radius=11, font_size=8, surface_bg="#ffffff",
+            bg="#e7f8f2", hover_bg="#d1fae5", fg="#047857", border="#a7f3d0",
+            gloss_color="#ffffff", radius=12, font_size=8, surface_bg=GLASS_CARD_BG,
         )
         self._expand_btn.canvas.pack(side="right", padx=(4, 0))
 
@@ -670,7 +688,7 @@ class ChildHudWidget:
         if self._placeholder_active:
             self._placeholder_active = False
             self._chat_entry.delete(0, "end")
-            self._chat_entry.configure(fg="#0f172a")
+            self._chat_entry.configure(fg="#0b1526")
 
     def _on_entry_focus_out(self, _event=None) -> None:
         self._entry_shell.itemconfigure(self._entry_rect, outline="#cbd5e1", width=1)
@@ -698,6 +716,7 @@ class ChildHudWidget:
 
     def _render_chat_history(self) -> None:
         tk = self._tk
+        chat_surface = "#edf5fc"
         for child in self._chat_list.winfo_children():
             child.destroy()
 
@@ -705,28 +724,28 @@ class ChildHudWidget:
             tk.Label(
                 self._chat_list,
                 text="Chưa có tin nhắn. Bé có thể nhắn trực tiếp cho Ba Mẹ tại đây!",
-                bg="#f8fafc", fg="#64748b", font=(FONT_FAMILY, 8),
+                bg=chat_surface, fg="#64748b", font=(FONT_FAMILY, 8),
                 wraplength=260, justify="center", pady=24,
             ).pack(fill="both", expand=True)
             return
 
         for msg in self._chat_messages:
             is_child = msg.get("sender") == "child"
-            row = tk.Frame(self._chat_list, bg="#f8fafc")
+            row = tk.Frame(self._chat_list, bg=chat_surface)
             row.pack(fill="x", pady=3, padx=2)
 
-            bubble_bg = "#10b981" if is_child else "#e0f2fe"
-            text_fg = "#ffffff" if is_child else "#0f172a"
-            meta_fg = "#065f46" if is_child else "#0369a1"
+            bubble_bg = "#0ea5e9" if is_child else "#ffffff"
+            text_fg = "#ffffff" if is_child else "#0b1526"
+            meta_fg = "#0369a1" if is_child else "#475569"
             who = "Con" if is_child else "Ba Mẹ"
             ts_short = str(msg.get("timestamp") or "")[:5]
 
-            col = tk.Frame(row, bg="#f8fafc")
+            col = tk.Frame(row, bg=chat_surface)
             col.pack(side="right" if is_child else "left", anchor="e" if is_child else "w")
 
             tk.Label(
                 col, text=f"{who} · {ts_short}" if ts_short else who,
-                bg="#f8fafc", fg=meta_fg, font=(FONT_FAMILY, 8, "bold"),
+                bg=chat_surface, fg=meta_fg, font=(FONT_FAMILY, 8, "bold"),
             ).pack(anchor="e" if is_child else "w", padx=4)
 
             bubble = tk.Label(
@@ -775,14 +794,14 @@ class ChildHudWidget:
             )
             self._mini_lbl.configure(
                 text=f"OGK · {vm['timer_text']}",
-                fg=vm["timer_fg"] if vm["urgent_grace"] else "#0f172a",
+                fg=vm["timer_fg"] if vm["urgent_grace"] else "#0b1526",
             )
             if self._unread_chat > 0:
                 self._mini_unread_lbl.configure(text=f"💬 {self._unread_chat}")
                 self._mini_unread_lbl.pack(side="left", padx=(2, 2))
             else:
                 self._mini_unread_lbl.pack_forget()
-            width, height = MINI_WIDTH, 48
+            width, height = MINI_WIDTH, 50
         else:
             self._mini_canvas.pack_forget()
             self._full_canvas.pack()
@@ -816,7 +835,7 @@ class ChildHudWidget:
 
             has_notice = bool(self._notice_text and time.monotonic() < self._notice_until)
             if has_notice:
-                bg, fg = ("#fee2e2", "#991b1b") if self._notice_alert else ("#ecfdf5", "#065f46")
+                bg, fg = ("#ffe4e6", "#9f1239") if self._notice_alert else ("#ecfdf5", "#065f46")
                 self._notice_lbl.configure(text=self._notice_text, bg=bg, fg=fg)
                 self._notice_lbl.pack(fill="x", pady=(8, 0))
             else:
@@ -825,13 +844,14 @@ class ChildHudWidget:
             self._full_inner.update_idletasks()
             inner_h = self._full_inner.winfo_reqheight()
             width = FULL_WIDTH
-            height = max(456, inner_h + 26)
+            height = max(462, inner_h + 26)
             self._full_canvas.configure(width=width, height=height)
             self._full_canvas.coords(self._full_bg_id, *_rounded_rect_coords(2, 2, width - 3, height - 3, 20))
+            self._full_canvas.coords(self._full_rim_id, *_rounded_rect_coords(3, 3, width - 4, height - 4, 19))
 
         self._position_window(width, height)
         self._root.update_idletasks()
-        _apply_round_region(self._root.winfo_id(), width, height, 21 if self._collapsed else 18)
+        _apply_round_region(self._root.winfo_id(), width, height, 22 if self._collapsed else 20)
 
     def _position_window(self, width: int, height: int) -> None:
         if self._root is None:
