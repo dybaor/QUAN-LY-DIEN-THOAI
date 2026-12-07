@@ -168,3 +168,121 @@ def test_hud_widget_view_model_schedule_and_cooldown():
     assert hud._collapsed is False
     hud.toggle_collapse()
     assert hud._collapsed is True
+
+
+def test_agent_dns_protection_follows_tray_presence(monkeypatch):
+    import main_service
+
+    bridge = MagicMock()
+    bridge.present.return_value = False
+    bridge.state.return_value = {"locked": False, "idle_sec": 0, "fg_name": "notepad.exe"}
+    engine = main_service.AgentEngine(bridge)
+    engine._manage_dns = True
+
+    started, stopped = [], []
+    monkeypatch.setattr(main_service, "HAS_DNS_PROXY", True)
+    fake_cache = MagicMock(is_enrolled=True)
+    fake_cache.get_policy.return_value = None
+    fake_cache.get_today_usage_seconds.return_value = 0
+    fake_cache.offline_days.return_value = 0.0
+    monkeypatch.setattr(main_service, "local_cache", fake_cache)
+    monkeypatch.setattr(main_service.tracker, "tick", lambda *a, **kw: None)
+    monkeypatch.setattr(main_service.tracker, "check_clock_tamper", lambda: None)
+
+    def fake_start():
+        engine.dns_proxy = object()
+        engine._dns_managed = True
+        started.append(True)
+
+    def fake_stop():
+        engine.dns_proxy = None
+        engine._dns_managed = False
+        stopped.append(True)
+
+    monkeypatch.setattr(engine, "_start_dns_protection", fake_start)
+    monkeypatch.setattr(engine, "_stop_dns_protection", fake_stop)
+    monkeypatch.setattr(main_service.ws_client, "send_heartbeat", lambda: None)
+
+    # 1. Chưa có Tray UI (ví dụ đang ở nick admin) -> KHÔNG bật DNS protection
+    engine.step()
+    assert started == [] and stopped == []
+
+    # 2. Trẻ đăng nhập, Tray UI kết nối -> bật DNS protection
+    bridge.present.return_value = True
+    engine.step()
+    assert len(started) == 1 and stopped == []
+
+    # 3. Mất Tray UI (đăng xuất / quá hạn) -> tự tắt DNS protection & khôi phục mạng
+    bridge.present.return_value = False
+    engine.step()
+    assert len(stopped) == 1
+
+    # 4. Switch User sang admin (ui_ok=True do cache 120s, nhưng is_child_active_session=False) -> tắt DNS ngay
+    bridge.present.return_value = True
+    bridge.is_child_active_session.return_value = False
+    engine.dns_proxy = object()
+    engine._dns_managed = True
+    engine.step()
+    assert len(stopped) == 2
+
+
+def test_firewall_rules_do_not_block_upstream_port53(monkeypatch):
+    import network_dns
+
+    commands = []
+    monkeypatch.setattr(network_dns, "is_admin", lambda: True)
+    monkeypatch.setattr(network_dns, "_run", lambda cmd, timeout=6.0: commands.append(cmd) or MagicMock(returncode=0))
+    assert network_dns.configure_dns_firewall_rules(enable=True) is True
+    add_cmds = [" ".join(c) for c in commands if "add" in c]
+    assert any("remoteport=853" in c for c in add_cmds)
+    assert not any("action=block" in c and "remoteport=53" in c for c in add_cmds)
+
+
+def test_hud_widget_direct_chat_and_bridge_roundtrip(monkeypatch):
+    import json
+    import time
+    import main_service
+    from hud_widget import ChildHudWidget
+    from tray_ui import TrayApp
+    from ui_bridge import PipeBridge
+
+    sent_ws = []
+    monkeypatch.setattr(main_service.ws_client, "send_message", lambda msg: sent_ws.append(msg) or True)
+
+    bridge = PipeBridge()
+    main_service.AgentEngine(bridge)
+    tray = TrayApp()
+    hud = ChildHudWidget(on_request_time=lambda: None, on_open_portal=lambda: None, on_send_chat=tray._submit_chat_message)
+    tray._hud = hud
+
+    # 1. Phụ huynh gửi tin nhắn khi HUD đang thu gọn -> tăng unread và hiển thị trong lịch sử
+    hud.toggle_collapse()
+    assert hud._collapsed is True
+    bridge.notify_chat_message({"message_id": "p-1", "sender": "parent", "text": "Nhớ nghỉ mắt 5 phút con nhé", "timestamp": "19:10"})
+    reply_raw = bridge.handle_request(json.dumps({"state": {"locked": False}}).encode("utf-8"), can_lock=True)
+    reply = json.loads(reply_raw.decode("utf-8"))
+    for item in reply.get("notifications") or ():
+        if isinstance(item.get("chat"), dict):
+            tray.notify_chat_message(item["chat"])
+    assert hud._unread_chat == 1
+    assert len(hud._chat_messages) == 1 and hud._chat_messages[0]["sender"] == "parent"
+
+    # Chống trùng tin nhắn theo message_id
+    assert hud.push_chat_message(sender="parent", text="Nhớ nghỉ mắt 5 phút con nhé", message_id="p-1") is False
+    assert len(hud._chat_messages) == 1
+
+    # Mở lại HUD -> xóa số tin chưa đọc
+    hud.toggle_collapse()
+    assert hud._collapsed is False and hud._unread_chat == 0
+
+    # 2. Trẻ gửi tin trực tiếp trên HUD -> đẩy qua PipeBridge -> gọi ws_client.send_message
+    submitted = hud._submit_chat_text("Dạ con làm xong bài rồi ạ")
+    assert submitted and submitted["sender"] == "child"
+    chats = tray.pop_chat_messages()
+    assert len(chats) == 1 and chats[0]["text"] == "Dạ con làm xong bài rồi ạ"
+    bridge.handle_request(json.dumps({"state": {"locked": False}, "chat_messages": chats}).encode("utf-8"), can_lock=True)
+    deadline = time.monotonic() + 2.0
+    while not sent_ws and time.monotonic() < deadline:
+        time.sleep(0.02)
+    assert len(sent_ws) == 1
+    assert sent_ws[0]["type"] == "chat_message" and sent_ws[0]["text"] == "Dạ con làm xong bài rồi ạ"

@@ -163,3 +163,31 @@ def test_enroll_clears_stale_policy_cache(tmp_path):
     cache.save_policy({"child_id": 1, "version": 50})
     cache.save_identity("d2", 1, "a2", "r2", "k2")
     assert cache.get_policy() is None, "chính sách version cũ làm Agent từ chối chính sách mới của máy chủ"
+
+
+def test_agent_hud_and_parent_bidirectional_chat(parent, agent):
+    _, agent_headers, _ = agent
+    with parent.client.websocket_connect("/ws/parent") as p_ws:
+        with parent.client.websocket_connect("/ws/agent", headers=agent_headers) as a_ws:
+            # 1. Phụ huynh gửi chat -> Agent HUD nhận được
+            p_ws.send_json({"action": "chat_message", "child_id": parent.child_id, "message_id": "m-parent-1",
+                            "text": "Con làm bài xong chưa?"})
+            while True:
+                p_echo = p_ws.receive_json()
+                if p_echo.get("cmd") == "chat_message":
+                    assert p_echo["sender"] == "parent"
+                    break
+            while True:
+                msg = a_ws.receive_json()
+                if msg.get("cmd") == "chat_message":
+                    assert msg["message_id"] == "m-parent-1" and msg["text"] == "Con làm bài xong chưa?"
+                    break
+
+            # 2. Trẻ gửi chat từ HUD Agent -> Phụ huynh dashboard nhận được
+            a_ws.send_json({"type": "chat_message", "message_id": "m-hud-1", "text": "Con đang làm câu cuối ạ!"})
+            while True:
+                msg = p_ws.receive_json()
+                if msg.get("cmd") == "chat_message":
+                    assert msg["sender"] == "child" and msg["message_id"] == "m-hud-1"
+                    assert msg["text"] == "Con đang làm câu cuối ạ!"
+                    break

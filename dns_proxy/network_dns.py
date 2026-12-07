@@ -333,7 +333,7 @@ _FIREWALL_RULE_NAMES = (
 
 
 def configure_dns_firewall_rules(enable: bool = True, allowed_executables: Optional[Iterable[str]] = None) -> bool:
-    """Chặn outbound port 53 trực tiếp (trừ tiến trình Agent/Proxy) và port 853 (DoT) qua Windows Firewall."""
+    """Chặn DNS-over-TLS (port 853) qua Windows Firewall mà không chặn nhầm upstream port 53 của Agent."""
     if not is_admin():
         return False
     for name in _FIREWALL_RULE_NAMES:
@@ -341,35 +341,11 @@ def configure_dns_firewall_rules(enable: bool = True, allowed_executables: Optio
     if not enable:
         return True
 
-    exes = [os.path.abspath(p) for p in (allowed_executables or []) if p and os.path.exists(p)]
-    if not exes:
-        return False
-
-    ok = True
-    # Chỉ cho phép tiến trình Agent/Proxy gửi truy vấn DNS ra ngoài cổng 53 (chặn app/trình duyệt đổi DNS thủ công)
-    for exe in exes[:1]:
-        for proto, name in (("UDP", "OGK-DNS-Allow-Agent-UDP"), ("TCP", "OGK-DNS-Allow-Agent-TCP")):
-            res = _run([
-                "netsh", "advfirewall", "firewall", "add", "rule",
-                f"name={name}", "dir=out", "action=allow", f"protocol={proto}",
-                "remoteport=53", f"program={exe}", "enable=yes",
-            ], timeout=6.0)
-            if res.returncode != 0:
-                ok = False
-    for proto, name in (("UDP", "OGK-DNS-Block-Port53-UDP"), ("TCP", "OGK-DNS-Block-Port53-TCP")):
-        res = _run([
-            "netsh", "advfirewall", "firewall", "add", "rule",
-            f"name={name}", "dir=out", "action=block", f"protocol={proto}",
-            "remoteport=53", "remoteip=any", "enable=yes",
-        ], timeout=6.0)
-        if res.returncode != 0:
-            ok = False
-    # Chặn DNS-over-TLS (port 853)
+    # Chú ý: Windows Firewall luôn ưu tiên rule Block trước Allow, nên không đặt rule Block blanket trên port 53
+    # (sẽ chặn luôn cả agent_service.exe gửi truy vấn ra 1.1.1.1 / 8.8.8.8). Bảo vệ port 53 dựa vào DNS Watchdog + quyền Standard User.
     res_dot = _run([
         "netsh", "advfirewall", "firewall", "add", "rule",
         "name=OGK-DNS-Block-DoT-853", "dir=out", "action=block", "protocol=TCP",
         "remoteport=853", "enable=yes",
     ], timeout=6.0)
-    if res_dot.returncode != 0:
-        ok = False
-    return ok
+    return res_dot.returncode == 0

@@ -26,19 +26,34 @@ pause_and_exit() {
     exit 1
 }
 
+if [ -x "$ROOT_DIR/.venv/bin/python" ]; then
+    if ! "$ROOT_DIR/.venv/bin/python" -c "import sys; raise SystemExit(0 if sys.version_info >= (3, 11) else 1)" >/dev/null 2>&1; then
+        echo "Phát hiện .venv cũ dùng Python < 3.11, đang tạo lại bằng Python 3.11+..."
+        rm -rf "$ROOT_DIR/.venv"
+    fi
+fi
+
 if [ ! -x "$ROOT_DIR/.venv/bin/python" ]; then
     PYTHON_BIN=""
-    for candidate in python3 /opt/homebrew/bin/python3 /usr/local/bin/python3; do
+    for candidate in /opt/homebrew/bin/python3.13 /opt/homebrew/bin/python3.12 /opt/homebrew/bin/python3.11 /opt/homebrew/bin/python3 \
+                     /Library/Frameworks/Python.framework/Versions/3.13/bin/python3 \
+                     /Library/Frameworks/Python.framework/Versions/3.12/bin/python3 \
+                     /Library/Frameworks/Python.framework/Versions/3.11/bin/python3 \
+                     /usr/local/bin/python3 python3.13 python3.12 python3.11 python3; do
         if command -v "$candidate" >/dev/null 2>&1; then
-            PYTHON_BIN="$(command -v "$candidate")"
-            break
+            RESOLVED="$(command -v "$candidate")"
+            if "$RESOLVED" -c "import sys; raise SystemExit(0 if sys.version_info >= (3, 11) else 1)" >/dev/null 2>&1; then
+                PYTHON_BIN="$RESOLVED"
+                break
+            fi
         fi
     done
     if [ -z "$PYTHON_BIN" ]; then
-        echo "Không tìm thấy Python 3. Hãy cài Python 3.11+."
+        echo "Không tìm thấy Python 3.11+ (macOS mặc định chỉ có Python 3.9)."
+        echo "Hãy cài bằng Homebrew: brew install python@3.12  (hoặc tải từ python.org)"
         pause_and_exit
     fi
-    echo "Đang tạo môi trường Python .venv..."
+    echo "Đang tạo môi trường Python .venv bằng $PYTHON_BIN..."
     "$PYTHON_BIN" -m venv "$ROOT_DIR/.venv"
 fi
 PYTHON="$ROOT_DIR/.venv/bin/python"

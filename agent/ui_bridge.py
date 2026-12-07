@@ -20,12 +20,16 @@ import settings
 
 class UIBridge:
     on_time_request: Optional[Callable[[int, str], None]] = None
+    on_chat_send: Optional[Callable[[dict], None]] = None
 
     def state(self) -> Optional[dict]:
         raise NotImplementedError
 
     def present(self) -> bool:
         raise NotImplementedError
+
+    def is_child_active_session(self) -> bool:
+        return True
 
     def publish_status(self, status: dict) -> None:
         """Thông tin hiển thị ở tooltip khay (thời gian còn lại, trạng thái tạm nghỉ...)."""
@@ -35,6 +39,9 @@ class UIBridge:
 
     def notify_blocked_app(self, app_name: str, reason: str = "") -> None:
         """Đẩy thông báo dừng ứng dụng ra khay hệ thống."""
+
+    def notify_chat_message(self, payload: dict) -> None:
+        """Đẩy tin nhắn chat thời gian thực xuống HUD của trẻ."""
 
     def lock_session(self, command_id: str, *, valid_until: Optional[float] = None) -> str:
         raise NotImplementedError
@@ -47,10 +54,15 @@ class LocalBridge(UIBridge):
         self.tray = tray
         if self.tray:
             self.tray.on_request_time = self._dispatch_time_request
+            self.tray.on_send_chat = self._dispatch_chat_send
 
     def _dispatch_time_request(self, minutes: int, reason: str):
         if self.on_time_request:
             threading.Thread(target=self.on_time_request, args=(minutes, reason), daemon=True).start()
+
+    def _dispatch_chat_send(self, payload: dict):
+        if self.on_chat_send:
+            threading.Thread(target=self.on_chat_send, args=(payload,), daemon=True).start()
 
     def state(self):
         return self.tray.session_state() if self.tray else self._win.collect_state()
@@ -70,6 +82,10 @@ class LocalBridge(UIBridge):
         if self.tray:
             self.tray.notify_blocked_app(app_name, reason)
 
+    def notify_chat_message(self, payload: dict) -> None:
+        if self.tray:
+            self.tray.notify_chat_message(payload)
+
     def lock_session(self, command_id, *, valid_until=None):
         if not settings.LOCK_WINDOWS_USER:
             return "not_configured"
@@ -86,6 +102,7 @@ class PipeBridge(UIBridge):
         self._status = {}
         self._state: Optional[dict] = None
         self._last_seen = 0.0
+        self._last_child_active = 0.0
         self._lock = threading.Lock()
         self._stop = threading.Event()
         self._thread: Optional[threading.Thread] = None
@@ -100,6 +117,11 @@ class PipeBridge(UIBridge):
     def present(self):
         return bool(self._last_seen) and time.monotonic() - self._last_seen < settings.UI_MISSING_LIMIT_SEC
 
+    def is_child_active_session(self) -> bool:
+        if not settings.LOCK_WINDOWS_USER:
+            return True
+        return bool(self._last_child_active) and time.monotonic() - self._last_child_active < 4.0
+
     def publish_status(self, status):
         with self._lock:
             self._status = dict(status)
@@ -112,9 +134,15 @@ class PipeBridge(UIBridge):
 
     def notify_blocked_app(self, app_name: str, reason: str = "") -> None:
         with self._lock:
-            if len(self._notifications) >= 20:
+            if len(self._notifications) >= 30:
                 self._notifications.pop(0)
             self._notifications.append({"app": app_name, "reason": reason})
+
+    def notify_chat_message(self, payload: dict) -> None:
+        with self._lock:
+            if len(self._notifications) >= 30:
+                self._notifications.pop(0)
+            self._notifications.append({"chat": dict(payload)})
 
     def lock_session(self, command_id, *, valid_until=None):
         if not settings.LOCK_WINDOWS_USER:
@@ -147,6 +175,8 @@ class PipeBridge(UIBridge):
         with self._lock:
             if settings.LOCK_WINDOWS_USER and not can_lock:
                 return b'{}'
+            if can_lock:
+                self._last_child_active = time.monotonic()
             if isinstance(request.get("state"), dict):
                 self._state = request["state"]
             time_req = request.get("time_request")
@@ -154,6 +184,13 @@ class PipeBridge(UIBridge):
                 minutes = int(time_req.get("requested_minutes") or 15)
                 reason = str(time_req.get("reason") or "Bé xin thêm thời gian từ khay hệ thống")[:255]
                 threading.Thread(target=self.on_time_request, args=(minutes, reason), daemon=True).start()
+            chat_items = request.get("chat_messages")
+            if not isinstance(chat_items, list):
+                chat_items = [request.get("chat_message")] if isinstance(request.get("chat_message"), dict) else []
+            if self.on_chat_send:
+                for chat in chat_items:
+                    if isinstance(chat, dict) and str(chat.get("text") or "").strip():
+                        threading.Thread(target=self.on_chat_send, args=(chat,), daemon=True).start()
             self._last_seen = time.monotonic()
             reply = {"status": dict(self._status)}
             if self._notifications:

@@ -63,11 +63,14 @@ class AgentEngine:
         self._windows_retry_at = 0.0
         self._step_lock = threading.Lock()  # Lệnh WebSocket và vòng lặp chính không chạy chồng nhau
         self.dns_proxy = None
+        self._manage_dns = False
+        self._dns_retry_at = 0.0
         self._dns_managed = False
         self._dns_ipv6 = False
         self._dns_backup_path = os.path.join(settings.DATA_DIR, "original_dns.json")
         blocker.on_block = self._on_app_block
         self.bridge.on_time_request = self._on_tray_time_request
+        self.bridge.on_chat_send = self._on_tray_chat_send
         ws_client.on_server_time = tracker.check_server_time
         for command in ("lock_window", "lock"):
             ws_client.on(command, self._on_lock)
@@ -77,6 +80,7 @@ class AgentEngine:
         for command in ("sync_policy", "extend_time", "time_deducted", "settings_updated"):
             ws_client.on(command, lambda data: ws_client.sync_policy())
         ws_client.on("policy_updated", self._on_policy_updated)
+        ws_client.on("chat_message", self._on_chat_message)
         ws_client.on("purge_cache", self._on_purge)
         ws_client.on("device_removed", self._on_removed)
 
@@ -88,6 +92,33 @@ class AgentEngine:
 
     def _on_tray_time_request(self, minutes: int, reason: str):
         ws_client.request_time(minutes, reason)
+
+    def _on_tray_chat_send(self, payload: dict):
+        if not isinstance(payload, dict):
+            return
+        text = str(payload.get("text") or "").strip()[:1000]
+        if not text:
+            return
+        ws_client.send_message({
+            "type": "chat_message",
+            "message_id": str(payload.get("message_id") or "")[:64],
+            "sender": "child",
+            "text": text,
+            "timestamp": str(payload.get("timestamp") or ""),
+        })
+
+    def _on_chat_message(self, data: dict):
+        if not isinstance(data, dict):
+            return
+        text = str(data.get("text") or "").strip()[:1000]
+        if not text:
+            return
+        self.bridge.notify_chat_message({
+            "message_id": str(data.get("message_id") or "")[:64],
+            "sender": str(data.get("sender") or "parent"),
+            "text": text,
+            "timestamp": str(data.get("timestamp") or ""),
+        })
 
     def _on_policy_updated(self, data: dict):
         if isinstance(data, dict) and ("version" in data or "blocked_domains" in data or "category_blocked_domains" in data):
@@ -140,6 +171,7 @@ class AgentEngine:
             configure_dns_firewall_rules(enable=False)
             clear_windows_hosts_blocklist()
             restore_system_dns(self._dns_backup_path)
+            configure_browser_doh_policies(disable=False)
             self._dns_managed = False
             self._dns_ipv6 = False
 
@@ -182,9 +214,16 @@ class AgentEngine:
             print("[ANTI-STALKERWARE] " + ("Giao diện khay đã hoạt động lại — tiếp tục giám sát." if ui_ok
                                           else "Không thấy giao diện khay hệ thống — tạm dừng giám sát."))
             threading.Thread(target=ws_client.send_heartbeat, daemon=True).start()
-        if not ui_ok:
+        if not ui_ok or not self.bridge.is_child_active_session():
+            if self._manage_dns and (self.dns_proxy is not None or self._dns_managed):
+                self._stop_dns_protection()
             tracker.tick(None)
             return
+        if (self._manage_dns and HAS_DNS_PROXY and local_cache.is_enrolled
+                and self.dns_proxy is None and time.monotonic() >= self._dns_retry_at):
+            self._start_dns_protection()
+            if self.dns_proxy is None:
+                self._dns_retry_at = time.monotonic() + 30.0
         policy = local_cache.get_policy()
         paused = is_paused(policy or {})
         state = self.bridge.state()
@@ -216,7 +255,7 @@ class AgentEngine:
             ensure_system_dns(self._dns_backup_path, ipv6_dns_server="::1" if self._dns_ipv6 else None)
 
     def run(self, stop_requested):
-        self._start_dns_protection()
+        self._manage_dns = True
         ws_client.start()
         threading.Thread(target=ws_client.send_heartbeat, daemon=True).start()
         last_heartbeat = time.monotonic()

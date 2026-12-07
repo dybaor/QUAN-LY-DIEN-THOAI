@@ -73,8 +73,10 @@ class TrayApp:
         self._warning_window = None
         self._hud = None
         self._pending_time_request = None
+        self._pending_chats: list[dict] = []
         self._req_lock = threading.Lock()
         self.on_request_time = None
+        self.on_send_chat = None
 
     def start_hud(self):
         if self._hud is None:
@@ -82,6 +84,7 @@ class TrayApp:
             self._hud = ChildHudWidget(
                 on_request_time=lambda: self._submit_time_request("Bé xin thêm 15 phút từ bảng giờ OGK"),
                 on_open_portal=lambda: webbrowser.open(settings.SERVER_URL + "/child"),
+                on_send_chat=self._submit_chat_message,
             ).start()
             if self.status:
                 self._hud.update_status(self.status)
@@ -219,6 +222,56 @@ class TrayApp:
             with self._req_lock:
                 self._pending_time_request = req
 
+    def pop_chat_messages(self) -> list[dict]:
+        with self._req_lock:
+            chats = list(self._pending_chats)
+            self._pending_chats.clear()
+            return chats
+
+    def _submit_chat_message(self, payload: dict):
+        if not isinstance(payload, dict):
+            return
+        text = str(payload.get("text") or "").strip()[:1000]
+        if not text:
+            return
+        chat = {
+            "message_id": str(payload.get("message_id") or "")[:64],
+            "sender": "child",
+            "text": text,
+            "timestamp": str(payload.get("timestamp") or time.strftime("%H:%M:%S %d/%m/%Y")),
+        }
+        if self.on_send_chat:
+            self.on_send_chat(chat)
+        else:
+            with self._req_lock:
+                if len(self._pending_chats) >= 20:
+                    self._pending_chats.pop(0)
+                self._pending_chats.append(chat)
+
+    def notify_chat_message(self, payload: dict):
+        """Nhận tin nhắn hai chiều từ service và cập nhật HUD + thông báo khay khi ba mẹ nhắn."""
+        if not isinstance(payload, dict):
+            return
+        sender = str(payload.get("sender") or "parent")
+        text = str(payload.get("text") or "").strip()
+        if not text:
+            return
+        if self._hud is not None:
+            self._hud.push_chat_message(
+                sender=sender,
+                text=text,
+                timestamp=str(payload.get("timestamp") or ""),
+                message_id=str(payload.get("message_id") or ""),
+            )
+        if sender == "parent" and self.hwnd:
+            try:
+                win32gui.Shell_NotifyIcon(win32gui.NIM_MODIFY, (
+                    self.hwnd, 0, win32gui.NIF_INFO, 0, 0, "",
+                    text[:250], 0, "Tin nhắn từ Ba Mẹ (OGK)", win32gui.NIIF_INFO,
+                ))
+            except pywintypes.error:
+                pass
+
     def _on_command(self, hwnd, msg, wparam, lparam):
         cmd = win32api.LOWORD(wparam)
         if cmd == MENU_PORTAL:
@@ -315,6 +368,8 @@ def pipe_loop(app: TrayApp):
         payload = {"state": app.session_state(), "lock_result": lock_result}
         if time_req := app.pop_time_request():
             payload["time_request"] = time_req
+        if chats := app.pop_chat_messages():
+            payload["chat_messages"] = chats
         request = json.dumps(payload).encode("utf-8")
         try:
             raw = win32pipe.CallNamedPipe(settings.PIPE_NAME, request, 65536, 2000)
@@ -330,6 +385,8 @@ def pipe_loop(app: TrayApp):
                     app.notify_blocked_domain(item["domain"], item.get("reason", ""))
                 elif item.get("app"):
                     app.notify_blocked_app(item["app"], item.get("reason", ""))
+                elif isinstance(item.get("chat"), dict):
+                    app.notify_chat_message(item["chat"])
             if command := reply.get("lock"):
                 status = app.lock_session(command["user"], valid_until=command["deadline"])
                 lock_result = {"id": command["id"], "status": status}
@@ -342,6 +399,14 @@ def pipe_loop(app: TrayApp):
 
 
 def main():
+    if settings.LOCK_WINDOWS_USER:
+        try:
+            expected_sid, _, _ = win32security.LookupAccountName(None, settings.LOCK_WINDOWS_USER)
+            current_sid, _, _ = win32security.LookupAccountName(None, win32api.GetUserNameEx(2))
+            if current_sid != expected_sid:
+                return
+        except pywintypes.error:
+            pass
     app = TrayApp().start_in_thread(with_hud=True)
     pipe_loop(app)
 

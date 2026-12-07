@@ -239,7 +239,7 @@ async def parent_websocket(websocket: WebSocket):
             action = obj.get("action") or obj.get("cmd") or obj.get("type")
             if action in ("chat_message", "chat"):
                 payload = {**chat_payload(obj, "parent"), "child_id": child_id}
-                await manager.send_to_children(payload, child_id)
+                await manager.send_to_child_devices(payload, child_id)
                 await manager.send_to_parents(payload, child_id)
             elif action in ("request_screen", "request_screen_consent"):
                 if not await request_screen_share(child_id, key, str(obj.get("reason") or "Yêu cầu từ phụ huynh")[:255]):
@@ -322,7 +322,7 @@ async def child_websocket(websocket: WebSocket):
             elif kind in ("chat_message", "chat"):
                 payload = {**chat_payload(obj, "child"), "child_id": child_id}
                 await manager.send_to_parents(payload, child_id)
-                await manager.send_to_children(payload, child_id)
+                await manager.send_to_child_devices(payload, child_id)
             elif kind in ("violation_alert", "violation"):
                 target = str(obj.get("target_name") or obj.get("target") or "Nội dung hạn chế")[:255]
                 ts = obj.get("timestamp") or datetime.now().strftime("%H:%M:%S %d/%m/%Y")
@@ -377,6 +377,13 @@ async def agent_websocket(websocket: WebSocket):
                     result = pending_windows_locks.get((command_id, principal.device_id))
                     if result and not result.done():
                         result.set_result(lock_status)
+                continue
+            kind = obj.get("type") or obj.get("action") or obj.get("cmd")
+            if kind in ("chat_message", "chat"):
+                text = str(obj.get("text") or "").strip()
+                if text:
+                    payload = {**chat_payload(obj, "child"), "child_id": principal.child_id}
+                    await manager.notify_child(payload, principal.child_id)
                 continue
             if obj.get("type") in ("quota_warning", "time_expired_alert"):
                 await manager.send_to_parents({**obj, "cmd": obj["type"], "child_id": principal.child_id}, principal.child_id)
