@@ -974,12 +974,14 @@ function closeViolationBlockModal() {
 // Ghi nhận nhật ký truy cập vào cơ sở dữ liệu
 function logAccess(targetName, targetType, status) {
   if (!childId) return;
+  const cleanType = String(targetType || 'Trang web');
+  const safeTarget = cleanType === 'Tìm kiếm' ? 'google.com' : String(targetName || 'Không xác định').slice(0, 255);
   fetch('/api/child/access-log', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      target_name: String(targetName || 'Không xác định').slice(0, 255),
-      target_type: String(targetType || 'Trang web'),
+      target_name: safeTarget,
+      target_type: cleanType,
       status: status === 'blocked' ? 'blocked' : 'allowed'
     })
   }).catch(() => {});

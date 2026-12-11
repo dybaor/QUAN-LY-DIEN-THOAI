@@ -43,16 +43,16 @@ def test_policy_categories_and_custom_domains_from_cache(enrolled_cache):
     engine = DNSProxyEngine(cache_path=enrolled_cache.db_path)
     assert engine.is_blocked("www.facebook.com") == (False, "social_media"), "Phụ huynh đã cho phép mạng xã hội"
     assert engine.is_blocked("cdn.vi-du-game.com") == (True, "custom")
-    assert engine.is_blocked("www.pornhub.com")[0] is True
+    assert engine.is_blocked("www.badsite-adult.test")[0] is True
 
 
 def test_queries_reported_to_agent_queue_with_dedup(enrolled_cache):
     engine = DNSProxyEngine(cache_path=enrolled_cache.db_path)
-    for name in ("www.wikipedia.org", "en.wikipedia.org", "www.pornhub.com"):
-        engine.report(name, "blocked_domain" if "porn" in name else "domain_query")
+    for name in ("www.wikipedia.org", "en.wikipedia.org", "www.badsite-adult.test"):
+        engine.report(name, "blocked_domain" if "badsite-adult" in name else "domain_query")
     deadline = time.monotonic() + 2
     while len(enrolled_cache.peek_events()) < 2 and time.monotonic() < deadline:
         time.sleep(0.05)
     events = {(e["type"], e["subject"]) for e in enrolled_cache.peek_events()}
-    assert events == {("domain_query", "wikipedia.org"), ("blocked_domain", "pornhub.com")}
+    assert events == {("domain_query", "wikipedia.org"), ("blocked_domain", "badsite-adult.test")}
     assert all(e["device_id"] == "dev-dns" and e["child_id"] == 3 for e in enrolled_cache.peek_events())

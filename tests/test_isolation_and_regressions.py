@@ -93,6 +93,9 @@ def test_one_block_is_one_event_and_search_text_not_in_events(parent, portal):
     assert [e["subject"] for e in events].count("google.com") == 1
     assert not any("riêng tư" in e["subject"] for e in events)
     portal.client.post("/api/child/access-log", json={"target_name": "bài tập toán lớp 5", "target_type": "Tìm kiếm", "status": "allowed"})
+    history = parent.client.get(f"/api/access-history/{parent.child_id}").json()
+    search_targets = [h["target_name"] for h in history if h["target_type"] == "Tìm kiếm"]
+    assert search_targets and all(name == "google.com" for name in search_targets)
     domains = parent.client.get(f"/reports/top-domains/{parent.child_id}?days=1").json()
     assert not any("toán" in d["domain"] for d in domains)
 

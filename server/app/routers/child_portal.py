@@ -150,13 +150,15 @@ async def verify_pin(req: VerifyPinSchema, request: Request, principal: Principa
 
 @router.post("/access-log")
 def create_access_log(req: AccessLogSchema, principal: Principal = Depends(require_child), db: Session = Depends(get_db)):
+    target_type = req.target_type.strip()
+    target_name = "google.com" if target_type == "Tìm kiếm" else req.target_name.strip()
     log = AccessHistoryLog(child_id=principal.child_id, device_id="web-portal", ts=datetime.utcnow(),
-                           target_name=req.target_name.strip(), target_type=req.target_type.strip(), status=req.status)
+                           target_name=target_name, target_type=target_type, status=req.status)
     db.add(log)
-    is_app = req.target_type == "Ứng dụng"
+    is_app = target_type == "Ứng dụng"
     event_type = ("app_start" if is_app else "domain_query") if req.status == "allowed" else ("blocked_app" if is_app else "blocked_domain")
-    # Sự kiện chuẩn chỉ lưu tên miền cấp 2, không lưu nội dung trẻ tìm kiếm (nhật ký truy cập riêng của phụ huynh vẫn giữ)
-    event_subject = "google.com" if req.target_type == "Tìm kiếm" else log.target_name
+    # Sự kiện chuẩn chỉ lưu tên miền cấp 2, không lưu nội dung trẻ tìm kiếm (kể cả trong access_history_logs)
+    event_subject = "google.com" if target_type == "Tìm kiếm" else log.target_name
     add_event(db, principal.child_id, "web-portal", event_type, event_subject, ts=log.ts)
     db.commit()
     return {"status": "success", "id": log.id}
