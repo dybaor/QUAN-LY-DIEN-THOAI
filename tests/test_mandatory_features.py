@@ -286,3 +286,34 @@ def test_hud_widget_direct_chat_and_bridge_roundtrip(monkeypatch):
         time.sleep(0.02)
     assert len(sent_ws) == 1
     assert sent_ws[0]["type"] == "chat_message" and sent_ws[0]["text"] == "Dạ con làm xong bài rồi ạ"
+
+
+def test_stale_dns_and_firewall_restored_on_boot_into_admin(monkeypatch, tmp_path):
+    import main_service
+    import win32service
+
+    backup = tmp_path / "original_dns.json"
+    backup.write_text('{"1":{"ipv4":["8.8.8.8"],"ipv6":[]}}', encoding="utf-8")
+
+    actions = []
+    monkeypatch.setattr(main_service, "HAS_DNS_PROXY", True)
+    monkeypatch.setattr(main_service, "configure_dns_firewall_rules", lambda enable=False: actions.append(("fw", enable)))
+    monkeypatch.setattr(main_service, "clear_windows_hosts_blocklist", lambda: actions.append(("hosts", False)))
+    monkeypatch.setattr(main_service, "restore_system_dns", lambda path: actions.append(("dns", path)) or backup.unlink(missing_ok=True))
+    monkeypatch.setattr(main_service, "configure_browser_doh_policies", lambda disable=False: actions.append(("doh", disable)))
+
+    bridge = MagicMock()
+    bridge.present.return_value = False
+    bridge.is_child_active_session.return_value = False
+    engine = main_service.AgentEngine(bridge)
+    engine._manage_dns = True
+    engine._dns_backup_path = str(backup)
+
+    # Giả lập vừa khởi động máy và vào thẳng admin -> tự dọn DNS/Firewall sót lại từ phiên trước
+    engine._cleanup_stale_dns_protection()
+    assert actions == [("fw", False), ("hosts", False), ("dns", str(backup)), ("doh", False)]
+    assert not backup.exists()
+
+    # Kiểm tra Service chấp nhận SERVICE_ACCEPT_SHUTDOWN để khôi phục DNS khi tắt máy
+    svc = main_service.OGKChildAgentService(["OGKChildAgent"])
+    assert svc.GetAcceptedControls() & win32service.SERVICE_ACCEPT_SHUTDOWN

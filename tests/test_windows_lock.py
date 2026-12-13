@@ -225,3 +225,65 @@ def test_bridges_skip_an_expired_schedule_lock(monkeypatch):
     assert LocalBridge(tray).lock_session("expired", valid_until=deadline) == "unconfirmed"
     tray.lock_session.assert_not_called()
     assert PipeBridge().lock_session("expired", valid_until=deadline) == "unconfirmed"
+
+
+def test_tray_single_instance_mutex_blocks_duplicate():
+    import tray_ui
+    import win32api
+
+    mutex_name = f"Local\\OGKTrayTest_{time.monotonic_ns()}"
+    first = tray_ui._acquire_single_instance_mutex(mutex_name)
+    assert first is not None
+    try:
+        assert tray_ui._acquire_single_instance_mutex(mutex_name) is None
+    finally:
+        win32api.CloseHandle(first)
+    third = tray_ui._acquire_single_instance_mutex(mutex_name)
+    assert third is not None
+    win32api.CloseHandle(third)
+
+
+def test_hud_top_level_hwnd_and_dwm_corner(monkeypatch):
+    import hud_widget
+
+    fake_root = Mock()
+    fake_root.winfo_id.return_value = 100
+    monkeypatch.setattr(hud_widget.ctypes.windll.user32, "GetAncestor", lambda hwnd, flags: 999)
+    assert hud_widget._top_level_hwnd(fake_root) == 999
+    monkeypatch.setattr(hud_widget.ctypes.windll.dwmapi, "DwmSetWindowAttribute", lambda *args: 0)
+    assert hud_widget._apply_dwm_corner_hint(999) is True
+    monkeypatch.setattr(hud_widget.ctypes.windll.dwmapi, "DwmSetWindowAttribute", lambda *args: 0x80070006)
+    assert hud_widget._apply_dwm_corner_hint(100) is False
+
+
+def test_tray_retries_icon_registration_and_handles_taskbar_created(monkeypatch):
+    import pywintypes
+    import tray_ui
+
+    tray = TrayApp()
+    tray.hwnd = 10
+    tray._icon = 20
+    attempts = {"count": 0}
+
+    def fake_notify(cmd, data):
+        attempts["count"] += 1
+        if attempts["count"] == 1:
+            raise pywintypes.error(1460, "Shell_NotifyIcon", "Explorer not ready")
+        return True
+
+    monkeypatch.setattr(tray_ui.win32gui, "Shell_NotifyIcon", fake_notify)
+    assert tray._ensure_tray_icon() is False
+    assert tray._tray_added is False
+    tray._on_taskbar_created(10, tray_ui.WM_TASKBARCREATED, 0, 0)
+    assert tray._tray_added is True
+
+
+def test_tray_skips_non_child_session_when_config_unreadable(monkeypatch, tmp_path):
+    import tray_ui
+
+    monkeypatch.setattr(tray_ui.settings, "LOCK_WINDOWS_USER", "")
+    monkeypatch.setattr(tray_ui.settings, "DATA_DIR", str(tmp_path))
+    assert tray_ui._is_target_child_session() is False
+
+    monkeypatch.setattr(tray_ui.settings, "DATA_DIR", str(tmp_path / "missing"))
+    assert tray_ui._is_target_child_session() is True

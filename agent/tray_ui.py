@@ -9,6 +9,7 @@ OGK Tray UI — biểu tượng khay hệ thống chạy trong phiên đăng nh�
 Chạy: `python tray_ui.py` (install_service.bat đăng ký tự khởi động khi người dùng đăng nhập).
 """
 
+import ctypes
 import json
 import os
 import sys
@@ -33,6 +34,8 @@ import win_session
 WM_TRAY = win32con.WM_USER + 20
 WM_STATUS_CHANGED = win32con.WM_APP + 1
 WM_WTSSESSION_CHANGE = 0x02B1
+WM_TASKBARCREATED = win32gui.RegisterWindowMessage("TaskbarCreated")
+TIMER_ENSURE_TRAY = 1
 WTS_SESSION_LOCK = 0x7
 WTS_SESSION_UNLOCK = 0x8
 MENU_PORTAL = 1001
@@ -66,6 +69,7 @@ class TrayApp:
         self.hwnd = None
         self.status = {}
         self._icon = None
+        self._tray_added = False
         self._ready = threading.Event()
         self._session_locked = threading.Event()
         self._session_lock_known = False
@@ -100,6 +104,34 @@ class TrayApp:
     def alive(self) -> bool:
         return bool(self.hwnd) and bool(win32gui.IsWindow(self.hwnd))
 
+    def _ensure_tray_icon(self) -> bool:
+        """Đăng ký (hoặc khôi phục) biểu tượng khay khi Explorer vừa khởi tạo xong."""
+        if not self.hwnd or not self._icon:
+            return False
+        flags = win32gui.NIF_ICON | win32gui.NIF_MESSAGE | win32gui.NIF_TIP
+        try:
+            win32gui.Shell_NotifyIcon(
+                win32gui.NIM_ADD, (self.hwnd, 0, flags, WM_TRAY, self._icon, tooltip_text(self.status)),
+            )
+            self._tray_added = True
+            return True
+        except pywintypes.error:
+            return False
+
+    def _on_timer(self, hwnd, msg, timer_id, lparam):
+        if timer_id == TIMER_ENSURE_TRAY:
+            if self._tray_added or self._ensure_tray_icon():
+                try:
+                    win32gui.KillTimer(hwnd, TIMER_ENSURE_TRAY)
+                except pywintypes.error:
+                    pass
+        return 0
+
+    def _on_taskbar_created(self, hwnd, msg, wparam, lparam):
+        self._tray_added = False
+        self._ensure_tray_icon()
+        return 0
+
     def run(self):
         wc = win32gui.WNDCLASS()
         wc.hInstance = win32api.GetModuleHandle(None)
@@ -107,24 +139,37 @@ class TrayApp:
         wc.lpfnWndProc = {WM_TRAY: self._on_tray, win32con.WM_COMMAND: self._on_command,
                           WM_STATUS_CHANGED: self._on_warning_status,
                           WM_WTSSESSION_CHANGE: self._on_session_change,
+                          WM_TASKBARCREATED: self._on_taskbar_created,
+                          win32con.WM_TIMER: self._on_timer,
                           win32con.WM_DESTROY: self._on_destroy}
         atom = win32gui.RegisterClass(wc)
         self.hwnd = win32gui.CreateWindow(atom, "OGK", 0, 0, 0, 0, 0, 0, 0, wc.hInstance, None)
         self._icon = win32gui.LoadIcon(0, win32con.IDI_APPLICATION)
-        flags = win32gui.NIF_ICON | win32gui.NIF_MESSAGE | win32gui.NIF_TIP
-        win32gui.Shell_NotifyIcon(win32gui.NIM_ADD, (self.hwnd, 0, flags, WM_TRAY, self._icon, BASE_TIP))
         try:
             win32ts.WTSRegisterSessionNotification(self.hwnd, win32ts.NOTIFY_FOR_THIS_SESSION)
             self._session_notifications = True
         except pywintypes.error:
             pass
+        if not self._ensure_tray_icon():
+            try:
+                win32gui.SetTimer(self.hwnd, TIMER_ENSURE_TRAY, 1000, None)
+            except pywintypes.error:
+                pass
         self._ready.set()
         win32gui.PumpMessages()
 
     def _on_destroy(self, hwnd, msg, wparam, lparam):
+        try:
+            win32gui.KillTimer(hwnd, TIMER_ENSURE_TRAY)
+        except pywintypes.error:
+            pass
         if self._session_notifications:
             win32ts.WTSUnRegisterSessionNotification(hwnd)
-        win32gui.Shell_NotifyIcon(win32gui.NIM_DELETE, (hwnd, 0))
+        try:
+            win32gui.Shell_NotifyIcon(win32gui.NIM_DELETE, (hwnd, 0))
+        except pywintypes.error:
+            pass
+        self._tray_added = False
         win32gui.PostQuitMessage(0)
         return 0
 
@@ -343,6 +388,8 @@ class TrayApp:
         if status.get("quota_grace_left") or previous.get("quota_grace_left"):
             win32gui.PostMessage(self.hwnd, WM_STATUS_CHANGED, 0, 0)
         text = tooltip_text(status)
+        if not self._tray_added:
+            self._ensure_tray_icon()
         try:
             if text != tooltip_text(previous):
                 win32gui.Shell_NotifyIcon(win32gui.NIM_MODIFY,
@@ -398,15 +445,53 @@ def pipe_loop(app: TrayApp):
         time.sleep(1)
 
 
-def main():
+def _enable_dpi_awareness() -> None:
+    """Bật Per-Monitor DPI Awareness để biểu tượng khay và HUD hiển thị sắc nét."""
+    try:
+        user32 = ctypes.windll.user32
+        if hasattr(user32, "SetProcessDpiAwarenessContext"):
+            if user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4)):
+                return
+        ctypes.windll.shcore.SetProcessDpiAwareness(2)
+    except Exception:
+        try:
+            ctypes.windll.user32.SetProcessDPIAware()
+        except Exception:
+            pass
+
+
+def _acquire_single_instance_mutex(name: str = "Local\\OGKTraySingleInstance"):
+    """Giữ mutex theo phiên đăng nhập để không mở trùng nhiều tiến trình ogk_tray."""
+    import win32event
+    import winerror
+
+    handle = win32event.CreateMutex(None, False, name)
+    if win32api.GetLastError() == winerror.ERROR_ALREADY_EXISTS:
+        win32api.CloseHandle(handle)
+        return None
+    return handle
+
+
+def _is_target_child_session() -> bool:
+    """Chỉ chạy biểu tượng khay/HUD trong đúng phiên Windows của trẻ đã cấu hình."""
     if settings.LOCK_WINDOWS_USER:
         try:
             expected_sid, _, _ = win32security.LookupAccountName(None, settings.LOCK_WINDOWS_USER)
             current_sid, _, _ = win32security.LookupAccountName(None, win32api.GetUserNameEx(2))
-            if current_sid != expected_sid:
-                return
+            return current_sid == expected_sid
         except pywintypes.error:
-            pass
+            return False
+    # Khi đã cài Agent (%ProgramData%\OGKAgent tồn tại) nhưng không đọc được agent_config.json -> phiên admin/user khác.
+    return not os.path.exists(settings.DATA_DIR)
+
+
+def main():
+    _enable_dpi_awareness()
+    if not _is_target_child_session():
+        return
+    _mutex = _acquire_single_instance_mutex()
+    if _mutex is None:
+        return
     app = TrayApp().start_in_thread(with_hud=True)
     pipe_loop(app)
 

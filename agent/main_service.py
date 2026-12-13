@@ -163,11 +163,21 @@ class AgentEngine:
         if policy:
             self._apply_domain_policy(policy)
 
+    def _cleanup_stale_dns_protection(self):
+        """Khôi phục DNS gốc & gỡ firewall còn sót nếu máy tắt đột ngột ở phiên trẻ."""
+        if not (self._manage_dns and HAS_DNS_PROXY):
+            return
+        if os.path.exists(self._dns_backup_path):
+            configure_dns_firewall_rules(enable=False)
+            clear_windows_hosts_blocklist()
+            restore_system_dns(self._dns_backup_path)
+            configure_browser_doh_policies(disable=False)
+
     def _stop_dns_protection(self):
         if self.dns_proxy:
             self.dns_proxy.stop()
             self.dns_proxy = None
-        if self._dns_managed:
+        if self._dns_managed or (self._manage_dns and HAS_DNS_PROXY and os.path.exists(self._dns_backup_path)):
             configure_dns_firewall_rules(enable=False)
             clear_windows_hosts_blocklist()
             restore_system_dns(self._dns_backup_path)
@@ -215,7 +225,11 @@ class AgentEngine:
                                           else "Không thấy giao diện khay hệ thống — tạm dừng giám sát."))
             threading.Thread(target=ws_client.send_heartbeat, daemon=True).start()
         if not ui_ok or not self.bridge.is_child_active_session():
-            if self._manage_dns and (self.dns_proxy is not None or self._dns_managed):
+            if self._manage_dns and (
+                self.dns_proxy is not None
+                or self._dns_managed
+                or (HAS_DNS_PROXY and os.path.exists(self._dns_backup_path))
+            ):
                 self._stop_dns_protection()
             tracker.tick(None)
             return
@@ -256,6 +270,7 @@ class AgentEngine:
 
     def run(self, stop_requested):
         self._manage_dns = True
+        self._cleanup_stale_dns_protection()
         ws_client.start()
         threading.Thread(target=ws_client.send_heartbeat, daemon=True).start()
         last_heartbeat = time.monotonic()
@@ -293,6 +308,9 @@ class OGKChildAgentService(win32serviceutil.ServiceFramework):
         self.ReportServiceStatus(win32service.SERVICE_STOP_PENDING)
         self.is_running = False
         win32event.SetEvent(self.stop_event)
+
+    def SvcShutdown(self):
+        self.SvcStop()
 
     def SvcDoRun(self):
         bridge = PipeBridge()
