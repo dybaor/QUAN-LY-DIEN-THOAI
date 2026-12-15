@@ -300,6 +300,7 @@ def test_stale_dns_and_firewall_restored_on_boot_into_admin(monkeypatch, tmp_pat
     monkeypatch.setattr(main_service, "configure_dns_firewall_rules", lambda enable=False: actions.append(("fw", enable)))
     monkeypatch.setattr(main_service, "clear_windows_hosts_blocklist", lambda: actions.append(("hosts", False)))
     monkeypatch.setattr(main_service, "restore_system_dns", lambda path: actions.append(("dns", path)) or backup.unlink(missing_ok=True))
+    monkeypatch.setattr(main_service, "reset_loopback_dns_leftovers", lambda: actions.append(("loopback_reset", True)) or True)
     monkeypatch.setattr(main_service, "configure_browser_doh_policies", lambda disable=False: actions.append(("doh", disable)))
 
     bridge = MagicMock()
@@ -311,8 +312,13 @@ def test_stale_dns_and_firewall_restored_on_boot_into_admin(monkeypatch, tmp_pat
 
     # Giả lập vừa khởi động máy và vào thẳng admin -> tự dọn DNS/Firewall sót lại từ phiên trước
     engine._cleanup_stale_dns_protection()
-    assert actions == [("fw", False), ("hosts", False), ("dns", str(backup)), ("doh", False)]
+    assert actions == [("fw", False), ("hosts", False), ("dns", str(backup)), ("doh", False), ("loopback_reset", True)]
     assert not backup.exists()
+
+    # Trường hợp không còn file backup nhưng adapter ảo (vd Radmin VPN) vẫn kẹt DNS 127.0.0.1 / ::1
+    actions.clear()
+    engine._cleanup_stale_dns_protection()
+    assert actions == [("loopback_reset", True), ("fw", False), ("hosts", False), ("doh", False)]
 
     # Kiểm tra Service chấp nhận SERVICE_ACCEPT_SHUTDOWN để khôi phục DNS khi tắt máy
     svc = main_service.OGKChildAgentService(["OGKChildAgent"])

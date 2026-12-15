@@ -47,7 +47,7 @@ try:
     from network_dns import (
         MAX_HOSTS_DOMAINS, clear_windows_hosts_blocklist, configure_browser_doh_policies,
         configure_dns_firewall_rules, configure_system_dns, ensure_system_dns, is_admin,
-        restore_system_dns, sync_windows_hosts_blocklist,
+        reset_loopback_dns_leftovers, restore_system_dns, sync_windows_hosts_blocklist,
     )
     HAS_DNS_PROXY = True
 except Exception:
@@ -164,14 +164,22 @@ class AgentEngine:
             self._apply_domain_policy(policy)
 
     def _cleanup_stale_dns_protection(self):
-        """Khôi phục DNS gốc & gỡ firewall còn sót nếu máy tắt đột ngột ở phiên trẻ."""
+        """Khôi phục DNS gốc & gỡ firewall/loopback DNS còn sót nếu máy tắt đột ngột ở phiên trẻ."""
         if not (self._manage_dns and HAS_DNS_PROXY):
             return
-        if os.path.exists(self._dns_backup_path):
+        has_backup = os.path.exists(self._dns_backup_path)
+        reset_any = False
+        if has_backup:
             configure_dns_firewall_rules(enable=False)
             clear_windows_hosts_blocklist()
             restore_system_dns(self._dns_backup_path)
             configure_browser_doh_policies(disable=False)
+            reset_any = True
+        if self.dns_proxy is None and reset_loopback_dns_leftovers():
+            if not reset_any:
+                configure_dns_firewall_rules(enable=False)
+                clear_windows_hosts_blocklist()
+                configure_browser_doh_policies(disable=False)
 
     def _stop_dns_protection(self):
         if self.dns_proxy:
@@ -181,9 +189,12 @@ class AgentEngine:
             configure_dns_firewall_rules(enable=False)
             clear_windows_hosts_blocklist()
             restore_system_dns(self._dns_backup_path)
+            reset_loopback_dns_leftovers()
             configure_browser_doh_policies(disable=False)
             self._dns_managed = False
             self._dns_ipv6 = False
+        elif self._manage_dns and HAS_DNS_PROXY:
+            reset_loopback_dns_leftovers()
 
     # ---------- Lệnh từ phụ huynh ----------
     def _on_lock(self, data: dict):
@@ -231,6 +242,9 @@ class AgentEngine:
                 or (HAS_DNS_PROXY and os.path.exists(self._dns_backup_path))
             ):
                 self._stop_dns_protection()
+            elif self._manage_dns and HAS_DNS_PROXY and self._tick == 20 and self.dns_proxy is None:
+                # Chờ các card mạng/VPN ảo (như Radmin VPN) khởi tạo trễ sau khi boot Windows
+                self._cleanup_stale_dns_protection()
             tracker.tick(None)
             return
         if (self._manage_dns and HAS_DNS_PROXY and local_cache.is_enrolled

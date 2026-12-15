@@ -58,11 +58,11 @@ def _powershell_json(script: str):
 
 
 def get_active_adapters_dns() -> list[dict]:
-    """Lấy danh sách adapter mạng vật lý đang Up (fallback mọi adapter Up trừ Loopback) kèm DNS hiện tại."""
+    """Lấy danh sách adapter mạng vật lý đang Up (bỏ qua loopback/VPN ảo) kèm DNS hiện tại."""
     ps = r"""
-$adapters = @(Get-NetAdapter -ErrorAction SilentlyContinue | Where-Object { $_.Status -eq 'Up' -and $_.Virtual -eq $false -and $_.InterfaceDescription -notmatch 'Loopback' })
+$adapters = @(Get-NetAdapter -ErrorAction SilentlyContinue | Where-Object { $_.Status -eq 'Up' -and $_.Virtual -eq $false -and $_.InterfaceDescription -notmatch 'Loopback|Bluetooth|VPN|Radmin|TAP|WireGuard' })
 if ($adapters.Count -eq 0) {
-    $adapters = @(Get-NetAdapter -ErrorAction SilentlyContinue | Where-Object { $_.Status -eq 'Up' -and $_.InterfaceDescription -notmatch 'Loopback' })
+    $adapters = @(Get-NetAdapter -ErrorAction SilentlyContinue | Where-Object { $_.Status -eq 'Up' -and $_.Virtual -eq $false -and $_.InterfaceDescription -notmatch 'Loopback' })
 }
 $result = @()
 foreach ($a in $adapters) {
@@ -153,6 +153,12 @@ def restore_system_dns(backup_path: str) -> bool:
             joined6 = ",".join(f"'{ip}'" for ip in v6)
             _run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
                   f"Set-DnsClientServerAddress -InterfaceIndex {idx} -ServerAddresses ({joined6})"])
+        else:
+            alias = str(info.get("alias") or "")
+            if alias:
+                _run(["netsh", "interface", "ipv6", "delete", "dnsservers", alias, "all"])
+            else:
+                _run(["netsh", "interface", "ipv6", "delete", "dnsservers", str(idx), "all"])
 
     try:
         os.remove(backup_path)
@@ -160,6 +166,33 @@ def restore_system_dns(backup_path: str) -> bool:
         pass
     flush_dns_cache()
     return True
+
+
+def reset_loopback_dns_leftovers() -> bool:
+    """Dọn mọi DNS 127.0.0.1 / ::1 còn sót trên tất cả card mạng (kể cả VPN/virtual) khi DNS Proxy tắt."""
+    if not is_admin():
+        return False
+    ps = r"""
+$fixed = $false
+foreach ($entry in (Get-DnsClientServerAddress -ErrorAction SilentlyContinue)) {
+    $ips = @($entry.ServerAddresses | Where-Object { $_ })
+    if (($ips -contains '127.0.0.1') -or ($ips -contains '::1')) {
+        $clean = @($ips | Where-Object { $_ -ne '127.0.0.1' -and $_ -ne '::1' })
+        if ($clean.Count -gt 0) {
+            Set-DnsClientServerAddress -InterfaceIndex $entry.InterfaceIndex -ServerAddresses $clean -ErrorAction SilentlyContinue
+        } else {
+            Set-DnsClientServerAddress -InterfaceIndex $entry.InterfaceIndex -ResetServerAddresses -ErrorAction SilentlyContinue
+        }
+        $fixed = $true
+    }
+}
+if ($fixed) { Write-Output 'RESET' }
+"""
+    res = _run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", ps], timeout=12.0)
+    if "RESET" in (res.stdout or ""):
+        flush_dns_cache()
+        return True
+    return False
 
 
 def _domain_matches(domain: str, domain_set: Set[str]) -> bool:
